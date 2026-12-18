@@ -2,16 +2,13 @@ package com.yexingyu.howtocook.tv
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.text.SpannableStringBuilder
-import android.text.Spanned
 import android.text.TextUtils
-import android.text.style.ForegroundColorSpan
 import android.view.Gravity
-import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -23,11 +20,13 @@ import androidx.lifecycle.lifecycleScope
 import com.yexingyu.howtocook.tv.data.PlaceholderPaletteMap
 import com.yexingyu.howtocook.tv.data.Recipe
 import com.yexingyu.howtocook.tv.data.StepTimer
+import com.yexingyu.howtocook.tv.logic.CookSpeech
+import com.yexingyu.howtocook.tv.logic.CookSpeechState
 import com.yexingyu.howtocook.tv.logic.CookStep
 import com.yexingyu.howtocook.tv.logic.CookingSteps
-import com.yexingyu.howtocook.tv.logic.StepCopy
 import com.yexingyu.howtocook.tv.logic.CookingTimers
 import com.yexingyu.howtocook.tv.logic.RecipeMeta
+import com.yexingyu.howtocook.tv.logic.StepCopy
 import com.yexingyu.howtocook.tv.logic.StepHighlighter
 import com.yexingyu.howtocook.tv.ui.FocusableRowView
 import com.yexingyu.howtocook.tv.ui.FocusableScrollView
@@ -36,6 +35,7 @@ import com.yexingyu.howtocook.tv.ui.Shapes
 import com.yexingyu.howtocook.tv.ui.StepSpans
 import com.yexingyu.howtocook.tv.ui.TvActivity
 import com.yexingyu.howtocook.tv.ui.TvConfirmDialog
+import com.yexingyu.howtocook.tv.ui.TvTimerRingView
 import com.yexingyu.howtocook.tv.ui.UiScale
 import com.yexingyu.howtocook.tv.ui.Widgets
 import com.yexingyu.howtocook.tv.ui.color
@@ -49,14 +49,25 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * 做饭模式：
- * 备料页（原料清单勾选）→ 一屏一步（大字步骤 + 关键词高亮 + 计时器）→ 完成页。
+ * 做饭模式（0.4.0 按 04-cook 样式）：备料页（原料清单勾选）→ 一屏一步 → 完成页。
  *
- * - 屏幕常亮：进入即 [WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON]，退出清除；
- * - 计时器来自 `steps[].flat[].timers`，OK 开始 / 暂停，+1 分钟 / 重置，
- *   计时结束只提示、不自动切换步骤，支持多个计时并行；
- * - 每步进度写本地（[com.yexingyu.howtocook.tv.data.UserStore.updateProgress]），退出 / 重进可恢复；
- * - Back 与顶部「退出做饭」都需要确认（防误触丢进度）。
+ * 步骤页结构：
+ * - 顶栏：`退出做饭` 小按钮 + 菜名 / `分类 · 时长 · 难度 · 热量（估算）` + 右侧 `语音朗读 开/关`、`屏幕常亮`；
+ * - 主体左侧：细进度条 + `第 N 步 / 共 T 步 · 阶段 S · 标题` + 大字步骤（78px 等效，超长降字号，只读不参与焦点）；
+ * - 主体右侧：计时卡（[TvTimerRingView] 圆环 + `本步计时` + `中火 · 8 分钟` + 主按钮 + `长按 OK 手动计时`），
+ *   多个计时器时卡片内下方列出可切换的计时 chip（并行计时全部保留，不因圆环删减）；
+ * - 底部：`‹ 上一步` / `下一步 ›`（最后一步为 `完成做饭 ›`）；
+ * - 计时结束只提示 +（朗读开时）语音播报「计时结束，请进行下一步」，**不自动跳步**。
+ *
+ * 语音朗读（[CookSpeech]）：
+ * - 开关持久化在 [com.yexingyu.howtocook.tv.data.UserStore.speakEnabled]，默认关；
+ * - 开启后进入一步 / 切步朗读当前步骤（[CookSpeech.speak] 内部走清洗）；
+ * - 引擎不可用（无中文 TTS / 初始化失败）→ pill 显示「语音朗读 不可用」+ toast「本机未安装中文语音引擎」，
+ *   自动关掉开关，静默降级不崩；
+ * - 不新增权限、不接网络 TTS；onDestroy 调 [CookSpeech.shutdown]。
+ *
+ * 保留：屏幕常亮、退出确认（BACK 防误退）、进度持久化（恢复「继续做饭」）、备料页、完成页、
+ * 长按 OK 手动计时、步骤由底部「上一步 / 下一步」切换。
  */
 class CookActivity : TvActivity() {
 
@@ -76,17 +87,22 @@ class CookActivity : TvActivity() {
 
     private data class PrepItem(val section: String, val text: String)
 
+    /** 一步里的一个计时器槽位（来自数据：timerIndex ≥ 0；长按 OK 手动创建：-1）。 */
+    private data class TimerEntry(val timerIndex: Int, val spec: StepTimer)
+
+    // ---- 外壳 ----
     private lateinit var root: FrameLayout
     private lateinit var loadingView: TextView
     private lateinit var contentHost: FrameLayout
     private lateinit var crumbTitle: TextView
     private lateinit var crumbSub: TextView
     private lateinit var exitBtn: TextView
-    private lateinit var progressRow: LinearLayout
-    private lateinit var progressText: TextView
+    private lateinit var speakPill: TextView
+    private lateinit var keepOnPill: TextView
     private lateinit var timerStatusText: TextView
     private lateinit var hintBar: HintBarView
 
+    // ---- 状态 ----
     private var recipe: Recipe? = null
     private var palettes: PlaceholderPaletteMap? = null
     private var steps: List<CookStep> = emptyList()
@@ -96,23 +112,32 @@ class CookActivity : TvActivity() {
     private var sessionStartElapsed = 0L
     private val timers = LinkedHashMap<String, ActiveTimer>()
 
-    // 步骤页控件
+    /** 长按 OK 在无识别计时步骤上创建的手动计时（key = 步骤下标）。 */
+    private val manualTimers = LinkedHashMap<Int, ActiveTimer>()
+
+    // ---- 步骤页控件 ----
+    private var progressFill: View? = null
+    private var progressRest: View? = null
     private var stepTag: TextView? = null
-    /** 阶段标题第二行（独立 TextView；无阶段时隐藏，不与阶段号 / 步数同行混排，WP4.2 R-4）。 */
-    private var stepSectionTag: TextView? = null
     private var timerEndBanner: TextView? = null
     private var stepScroll: FocusableScrollView? = null
     private var stepText: TextView? = null
-    private var timerPanel: LinearLayout? = null
     private var noTimerHint: TextView? = null
-    private var timerDisplay: TextView? = null
-    private var timerDetail: TextView? = null
+    private var timerColumn: LinearLayout? = null
+    private var timerCard: LinearLayout? = null
+    private var timerRing: TvTimerRingView? = null
+    private var timerSubText: TextView? = null
     private var timerChipsRow: LinearLayout? = null
     private var timerToggleBtn: TextView? = null
     private var timerResetBtn: TextView? = null
     private var timerPlusBtn: TextView? = null
     private var prevBtn: TextView? = null
     private var nextBtn: TextView? = null
+
+    // ---- 语音朗读 ----
+    private var speech: CookSpeech? = null
+    private var speakOn: Boolean = false
+    private var speechUnavailable: Boolean = false
 
     private val handler = Handler(Looper.getMainLooper())
     private val ticker = object : Runnable {
@@ -128,8 +153,13 @@ class CookActivity : TvActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         root = newRoot()
         setContentView(root)
-        loadingView = textView(getString(R.string.main_status_loading), 14f, color(R.color.on_surface_variant))
+        loadingView = textView(getString(R.string.main_status_loading), 14f, color(R.color.on_surface_variant)).apply {
+            gravity = Gravity.CENTER
+        }
         root.addView(loadingView, frameParams(Gravity.CENTER))
+
+        speakOn = store.speakEnabled()
+        if (speakOn) ensureSpeech()
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -148,8 +178,17 @@ class CookActivity : TvActivity() {
         if (phase == Phase.STEPS) outState.putInt(KEY_STEP_INDEX, stepIndex)
     }
 
+    override fun onPause() {
+        // 离开做饭页：停止播报（不改变朗读开关）
+        speech?.stop()
+        super.onPause()
+    }
+
     override fun onDestroy() {
         handler.removeCallbacks(ticker)
+        handler.removeCallbacksAndMessages(null)
+        speech?.shutdown()
+        speech = null
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         super.onDestroy()
     }
@@ -201,7 +240,7 @@ class CookActivity : TvActivity() {
         }
     }
 
-    // ---------------------------------------------------------------- 外壳
+    // ---------------------------------------------------------------- 外壳（顶栏 + 内容区 + 提示条）
 
     private fun buildShell() {
         root.removeAllViews()
@@ -212,72 +251,63 @@ class CookActivity : TvActivity() {
         }
         root.addView(main, frameParams(height = ViewGroup.LayoutParams.MATCH_PARENT, bottom = TvActivity.CONTENT_BOTTOM_MARGIN_DP))
 
-        // 顶部条
+        // 顶栏：退出做饭 + 菜名/元信息 + 语音朗读 pill + 屏幕常亮 pill
         val top = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            clipChildren = false
         }
-        exitBtn = Widgets.ghostPill(this, "退出做饭", 10f)
-        exitBtn.setOnClickListener {
-            when (phase) {
-                Phase.PREP -> finish()
-                Phase.STEPS -> confirmExit()
-                Phase.DONE -> goHome()
-            }
-        }
-        top.addView(exitBtn, linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, height = dp(25f)))
+        exitBtn = Widgets.ghostPill(this, "退出做饭", 11f)
+        exitBtn.id = View.generateViewId()
+        exitBtn.setDesignPadding(11f, 3.5f, 11f, 3.5f)
+        exitBtn.setOnClickListener { handleExit() }
+        top.addView(exitBtn, linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, height = dp(24f)))
 
         val crumb = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        crumbTitle = textView("", 13.5f, color(R.color.on_surface), bold = true)
-        crumbSub = textView("", 9.5f, color(R.color.on_surface_variant))
+        crumbTitle = textView("", 16f, color(R.color.on_surface), bold = true)
+        crumbSub = textView("", 10.5f, color(R.color.on_surface_variant))
         crumbTitle.maxLines = 1
         crumbTitle.ellipsize = TextUtils.TruncateAt.END
         crumbSub.maxLines = 1
         crumbSub.ellipsize = TextUtils.TruncateAt.END
         crumb.addView(crumbTitle, linearParams())
-        crumb.addView(crumbSub, linearParams())
-        top.addView(crumb, linearParams(width = 0, left = 10f).apply { weight = 1f })
+        crumb.addView(crumbSub, linearParams(top = 1f))
+        top.addView(crumb, linearParams(width = 0, left = 11f).apply { weight = 1f })
 
-        timerStatusText = textView("", 9.5f, color(R.color.on_surface), bold = true)
+        timerStatusText = textView("", 9.5f, color(R.color.on_surface_variant), bold = true)
         timerStatusText.maxLines = 1
         timerStatusText.visibility = View.GONE
         top.addView(timerStatusText, linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, right = 8f))
 
-        val keepOn = Widgets.statusPill(this, "● 屏幕常亮", active = true, designSp = 9f)
-        top.addView(keepOn, linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, right = 6f))
-        val offline = Widgets.statusPill(this, "离线", active = false, designSp = 9f)
-        top.addView(offline, linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT))
-        main.addView(top, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36f)))
+        speakPill = Widgets.chip(this, SPEAK_OFF_LABEL, 10f).apply {
+            id = View.generateViewId()
+            setDesignPadding(11f, 4f, 11f, 4f)
+            setOnClickListener { toggleSpeak() }
+        }
+        top.addView(speakPill, linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, right = 6f))
 
-        // 进度行
-        val progressLine = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        progressRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        progressLine.addView(progressRow, linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT))
-        progressText = textView("", 9.5f, color(R.color.on_surface_variant), bold = true)
-        progressLine.addView(progressText, linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, left = 8f))
-        main.addView(progressLine, linearParams(height = dp(12f), top = 3f))
+        keepOnPill = Widgets.statusPill(this, "屏幕常亮", active = false, designSp = 10f)
+        keepOnPill.setDesignPadding(11f, 4f, 11f, 4f)
+        top.addView(keepOnPill, linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        main.addView(top, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34f)))
 
         // 内容区
         contentHost = FrameLayout(this).apply { clipChildren = false }
         main.addView(contentHost, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         hintBar = addHintBar(root, emptyList(), rightText = HINT_RIGHT)
+        refreshSpeakPill()
     }
 
     private fun updateHeader() {
         val r = recipe ?: return
         crumbTitle.text = r.name
         crumbSub.text = buildString {
-            append(r.categoryName)
-            append(" · ").append(steps.size).append(" 步")
-            // WP4.5 估算标注：时长带「约」/ 缺失写「时长未知」；卡路里带「约 …（估算）」
-            append(" · ").append(RecipeMeta.durationText(r.estimatedMinutes))
+            if (r.categoryName.isNotBlank()) append(r.categoryName).append(" · ")
+            // 估算标注：时长缺失写「时长未知」；卡路里带「约 …（估算）」
+            append(RecipeMeta.durationText(r.estimatedMinutes))
+            append(" · 难度 ").append(RecipeMeta.stars(r.difficulty))
             val calories = RecipeMeta.caloriesText(r.calories)
             if (calories.isNotEmpty()) append(" · ").append(calories)
         }
@@ -291,9 +321,8 @@ class CookActivity : TvActivity() {
                 "BACK" to "返回详情",
             )
             Phase.STEPS -> listOf(
-                "◀▶" to "切换步骤（步骤区）",
-                "OK" to "步骤区下一步 · 计时器 开始/暂停",
-                "▲▼" to "滚动长步骤 / 切换到计时器与下一步按钮",
+                "方向键" to "移动焦点",
+                "OK" to "下一步 / 计时（长按手动计时）",
                 "BACK" to "退出（需确认）",
             )
             Phase.DONE -> listOf(
@@ -305,21 +334,93 @@ class CookActivity : TvActivity() {
         hintBar.setHints(hints, HINT_RIGHT)
     }
 
+    private fun handleExit() {
+        when (phase) {
+            Phase.PREP -> finish()
+            Phase.STEPS -> confirmExit()
+            Phase.DONE -> goHome()
+        }
+    }
+
+    // ---------------------------------------------------------------- 语音朗读（TTS）
+
+    private fun ensureSpeech(): CookSpeech {
+        speech?.let { return it }
+        val created = CookSpeech(applicationContext) { state ->
+            handler.post { if (!isFinishing && !isDestroyed) onSpeechStateChanged(state) }
+        }
+        speech = created
+        return created
+    }
+
+    private fun onSpeechStateChanged(state: CookSpeechState) {
+        when (state) {
+            CookSpeechState.UNAVAILABLE -> {
+                speechUnavailable = true
+                if (speakOn) {
+                    speakOn = false
+                    store.setSpeakEnabled(false)
+                    toast(SPEECH_UNAVAILABLE_TOAST)
+                }
+                refreshSpeakPill()
+            }
+            CookSpeechState.READY -> {
+                speechUnavailable = false
+                refreshSpeakPill()
+            }
+            else -> refreshSpeakPill()
+        }
+    }
+
+    private fun refreshSpeakPill() {
+        val pill = if (::speakPill.isInitialized) speakPill else return
+        val label = when {
+            speechUnavailable -> SPEAK_UNAVAILABLE_LABEL
+            speakOn -> SPEAK_ON_LABEL
+            else -> SPEAK_OFF_LABEL
+        }
+        if (pill.text.toString() != label) pill.text = label
+        pill.isSelected = speakOn && !speechUnavailable
+        pill.alpha = if (speechUnavailable) 0.55f else 1f
+    }
+
+    private fun toggleSpeak() {
+        if (speechUnavailable) {
+            toast(SPEECH_UNAVAILABLE_TOAST)
+            return
+        }
+        speakOn = !speakOn
+        store.setSpeakEnabled(speakOn)
+        refreshSpeakPill()
+        if (speakOn) {
+            ensureSpeech()
+            speakCurrentStep()
+        } else {
+            speech?.stop()
+        }
+    }
+
+    /** 朗读当前步骤（[CookSpeech.speak] 内部先走 sanitize 清洗；空文本不播）。 */
+    private fun speakCurrentStep() {
+        if (!speakOn || phase != Phase.STEPS) return
+        val step = steps.getOrNull(stepIndex) ?: return
+        ensureSpeech().speak(step.text)
+    }
+
     // ---------------------------------------------------------------- 备料页
 
     private fun showPrepPage() {
         phase = Phase.PREP
         updateHeader()
         updateHintBar()
-        progressRow.visibility = View.INVISIBLE
-        progressText.text = ""
-        timerStatusText.visibility = View.GONE
+        updateTimerStatus()
         contentHost.removeAllViews()
 
         val r = recipe ?: return
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             clipChildren = false
+            setDesignPadding(0f, 4f, 0f, 0f)
         }
         page.addView(textView("备料清单", 22f, color(R.color.on_surface), bold = true))
         val prepItems = collectPrepItems(r)
@@ -383,11 +484,11 @@ class CookActivity : TvActivity() {
         val items = ArrayList<PrepItem>()
         recipe.ingredients.forEach { group ->
             val section = group.title?.trim()?.takeIf { it.isNotEmpty() } ?: "必备原料"
-            group.items.forEach { item -> items += PrepItem(section, com.yexingyu.howtocook.tv.logic.StepHighlighter.stripMarkdown(item)) }
+            group.items.forEach { item -> items += PrepItem(section, StepHighlighter.stripMarkdown(item)) }
         }
-        recipe.tools.forEach { tool -> items += PrepItem("工具", com.yexingyu.howtocook.tv.logic.StepHighlighter.stripMarkdown(tool)) }
+        recipe.tools.forEach { tool -> items += PrepItem("工具", StepHighlighter.stripMarkdown(tool)) }
         recipe.calculation.rawLines.filter { it.isNotBlank() }.forEach { line ->
-            items += PrepItem("用量（每份）", com.yexingyu.howtocook.tv.logic.StepHighlighter.stripMarkdown(line))
+            items += PrepItem("用量（每份）", StepHighlighter.stripMarkdown(line))
         }
         return items
     }
@@ -405,44 +506,78 @@ class CookActivity : TvActivity() {
         phase = Phase.STEPS
         updateHeader()
         updateHintBar()
-        progressRow.visibility = View.VISIBLE
         contentHost.removeAllViews()
 
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             clipChildren = false
         }
-        // 顶栏文案（WP4.2 R-4）：阶段 S · 第 N 步 / 共 T 步（无阶段只有 第 N 步 / 共 T 步）；阶段标题独立第二行
-        stepTag = textView("", 12f, color(R.color.on_surface), bold = true)
-        page.addView(stepTag, linearParams(height = dp(16f)))
-        stepSectionTag = textView("", 10f, color(R.color.on_surface_variant)).apply {
+
+        // 主体：左大字步骤 + 右计时卡（按 04-cook 样式：78px 大字 / 181 设计 dp 宽计时卡）
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            clipChildren = false
+        }
+
+        val leftCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = false
+            setDesignPadding(0f, 0f, 0f, 20f)
+        }
+        leftCol.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+
+        // 细进度条：已走 = 暖白 #E9D7C4，未走 = 浅暖灰 track；整条 215 设计 dp 宽、3 高
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            clipChildren = true
+            background = Shapes.roundRect(color(R.color.progress_track), UiScale.dpf(1.5f).coerceAtLeast(1f))
+        }
+        val fill = View(this).apply {
+            background = Shapes.roundRect(color(R.color.progress_fill), UiScale.dpf(1.5f).coerceAtLeast(1f))
+        }
+        val rest = View(this)
+        progressFill = fill
+        progressRest = rest
+        bar.addView(fill, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT).apply { weight = 1f })
+        bar.addView(rest, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT).apply { weight = 1f })
+        leftCol.addView(bar, LinearLayout.LayoutParams(dp(215f), dp(3f)))
+
+        // 步骤编号行：暖橙小横线 + `第 N 步 / 共 T 步 · 阶段 S · 标题`（单阶段无阶段号后缀）
+        val tagRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val dash = View(this).apply {
+            background = Shapes.roundRect(color(R.color.ring), UiScale.dpf(1f).coerceAtLeast(1f))
+            alpha = 0.8f
+        }
+        tagRow.addView(dash, LinearLayout.LayoutParams(dp(23f), dp(2f)).apply { marginEnd = dp(7f) })
+        stepTag = textView("", 12.5f, color(R.color.on_surface_variant)).apply {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            visibility = View.GONE
+            setLetterSpacing(0.02f)
         }
-        page.addView(stepSectionTag, linearParams(height = dp(13f)))
+        tagRow.addView(stepTag, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        leftCol.addView(tagRow, linearParams(width = ViewGroup.LayoutParams.MATCH_PARENT, top = 10f, bottom = 11f))
 
-        timerEndBanner = textView("", 10f, color(R.color.on_surface), bold = true).apply {
-            visibility = View.GONE
-            setDesignPadding(8f, 3f, 8f, 3f)
-            background = Shapes.roundRect(color(R.color.surface), UiScale.dpf(6f), color(R.color.outline), dp(1f).coerceAtLeast(1))
-        }
-        page.addView(timerEndBanner, linearParams(top = 1f, bottom = 1f))
-
+        // 步骤大字（清洗后文本；超长降字号兜底）——只作阅读内容，不参与焦点
+        // 焦点只在可操作控件上流转（默认落在「开始计时」/「下一步」），避免文字区出现选中框。
         stepScroll = FocusableScrollView(this).apply {
-            // fillViewport + 垂直居中容器：短步骤在步骤区垂直居中，避免中部大片空白（0.2.1 复验第 3 项）
-            isFillViewport = true
+            isFillViewport = false
             clipToPadding = false
-            setDesignPadding(0f, 4f, 6f, 4f)
-            scrollKeysEnabled = true
+            setDesignPadding(0f, 0f, 6f, 0f)
+            scrollKeysEnabled = false
             id = View.generateViewId()
+            isFocusable = false
+            isFocusableInTouchMode = false
         }
-        stepText = textView("", 43f, color(R.color.on_surface), bold = false).apply {
-            setLineSpacing(0f, 1.08f)
+        stepText = textView("", STEP_FONT_LARGE_SP, color(R.color.on_surface), bold = true).apply {
+            setLineSpacing(0f, 1.3f)
+            maxWidth = dp(618f)
         }
         val stepContent = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_VERTICAL
             clipChildren = false
         }
         stepContent.addView(stepText, linearParams())
@@ -450,95 +585,40 @@ class CookActivity : TvActivity() {
             stepContent,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
         )
-        stepScroll!!.setOnKeyListener { _, keyCode, event ->
-            when (keyCode) {
-                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
-                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER,
-                -> {
-                    if (event.action == KeyEvent.ACTION_DOWN) {
-                        when (keyCode) {
-                            KeyEvent.KEYCODE_DPAD_LEFT -> if (stepIndex > 0) gotoStep(stepIndex - 1, focusStep = true)
-                            KeyEvent.KEYCODE_DPAD_RIGHT -> advanceStep(focusStep = true)
-                            else -> if (event.repeatCount == 0) advanceStep(focusStep = true)
-                        }
-                    }
-                    true
-                }
-                else -> false
-            }
-        }
-        page.addView(stepScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        leftCol.addView(stepScroll, linearParams(width = ViewGroup.LayoutParams.MATCH_PARENT, height = ViewGroup.LayoutParams.WRAP_CONTENT))
 
-        // 计时器面板
-        timerPanel = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            clipChildren = false
-            setDesignPadding(0f, 2f, 0f, 2f)
-        }
-        val displayCol = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val display = textView("", 32f, color(R.color.on_surface), bold = true)
-        val detail = textView("", 9.5f, color(R.color.on_surface_variant)).apply {
-            // 允许 2 行：118 设计 dp 列宽下「建议 03:30–05:00 · 计时中」不再被截断（C4）
-            maxLines = 2
-            ellipsize = TextUtils.TruncateAt.END
-            setLineSpacing(0f, 1.15f)
-        }
-        timerDisplay = display
-        timerDetail = detail
-        displayCol.addView(display, linearParams())
-        displayCol.addView(detail, linearParams())
-        timerPanel!!.addView(displayCol, LinearLayout.LayoutParams(dp(118f), ViewGroup.LayoutParams.WRAP_CONTENT))
-
-        val timerRight = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        timerChipsRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            clipChildren = false
-        }
-        timerRight.addView(timerChipsRow, linearParams())
-        val controls = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        timerToggleBtn = Widgets.primaryPill(this, "开始计时", 11f)
-        timerToggleBtn!!.id = View.generateViewId()
-        timerToggleBtn!!.setOnClickListener { toggleActiveTimer() }
-        timerResetBtn = Widgets.ghostPill(this, "重置", 10.5f)
-        timerResetBtn!!.id = View.generateViewId()
-        timerResetBtn!!.setOnClickListener { resetActiveTimer() }
-        timerPlusBtn = Widgets.ghostPill(this, "+1 分钟", 10.5f)
-        timerPlusBtn!!.id = View.generateViewId()
-        timerPlusBtn!!.setOnClickListener { plusOneMinute() }
-        controls.addView(timerToggleBtn, linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, height = dp(25f)))
-        controls.addView(timerResetBtn, linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, height = dp(25f), left = 6f))
-        controls.addView(timerPlusBtn, linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, height = dp(25f), left = 6f))
-        timerRight.addView(controls, linearParams(top = 4f))
-        timerPanel!!.addView(timerRight, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        page.addView(timerPanel, linearParams(top = 2f))
-
-        noTimerHint = textView("本步没有可识别的计时 · 按 OK 或「下一步」继续", 10f, color(R.color.text_tertiary)).apply {
+        noTimerHint = textView(NO_TIMER_HINT, 9.5f, color(R.color.text_tertiary)).apply {
             visibility = View.GONE
         }
-        page.addView(noTimerHint, linearParams(height = dp(12f), top = 2f))
+        leftCol.addView(noTimerHint, linearParams(width = ViewGroup.LayoutParams.MATCH_PARENT, top = 8f))
 
-        // 上一步 / 下一步按钮（带相邻步骤摘要；左右方向键在步骤区也能切步）
+        leftCol.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+        body.addView(leftCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { marginEnd = dp(20f) })
+
+        // 右侧计时卡（仅当本步有识别计时器时显示）
+        timerColumn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = false
+        }
+        timerCard = buildTimerCard()
+        timerColumn!!.addView(timerCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        body.addView(timerColumn, LinearLayout.LayoutParams(dp(181f), ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        page.addView(body, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        // 底部导航：‹ 上一步 / 下一步 ›
         val navRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             clipChildren = false
         }
-        prevBtn = Widgets.ghostPill(this, "‹ 上一步", 11f)
+        prevBtn = Widgets.ghostPill(this, "‹ 上一步", 12f)
         prevBtn!!.id = View.generateViewId()
-        nextBtn = Widgets.primaryPill(this, "下一步 ›", 11f)
+        nextBtn = Widgets.primaryPill(this, "下一步 ›", 12f)
         nextBtn!!.id = View.generateViewId()
         listOf(prevBtn!!, nextBtn!!).forEach { btn ->
             btn.maxLines = 1
             btn.ellipsize = TextUtils.TruncateAt.END
-            btn.maxWidth = dp(300f)
         }
         prevBtn!!.setOnClickListener {
             if (stepIndex > 0) {
@@ -554,82 +634,183 @@ class CookActivity : TvActivity() {
                 finishSteps()
             }
         }
-        navRow.addView(prevBtn, linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, height = dp(25f)))
-        navRow.addView(nextBtn, linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, height = dp(25f), left = 8f))
+        // 文字区不再拿焦点后，长按 OK 手动计时挂在「下一步 / 完成」上：
+        // 有计时本步 = 当前计时 +1 分钟；无计时本步 = 新建并开始 1 分钟手动计时。
+        nextBtn!!.setOnLongClickListener {
+            manualTimer()
+            true
+        }
+        navRow.addView(prevBtn, linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, height = dp(27f)))
+        navRow.addView(nextBtn, linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, height = dp(27f), left = 7f))
         navRow.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         val sideHint = textView("计时结束只提示 · 不自动切步", 9.5f, color(R.color.text_tertiary))
         navRow.addView(sideHint, linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT))
-        page.addView(navRow, linearParams(top = 4f))
+        page.addView(navRow, linearParams(top = 6f, bottom = 4f))
 
         contentHost.addView(page, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+        // 计时结束提示条（浮层，不挤动布局；8 秒后自动隐藏）
+        timerEndBanner = textView("", 10f, color(R.color.on_surface), bold = true).apply {
+            visibility = View.GONE
+            setDesignPadding(9f, 4f, 9f, 4f)
+            background = Shapes.roundRect(
+                color(R.color.surface),
+                UiScale.dpf(999f),
+                color(R.color.outline),
+                dp(1f).coerceAtLeast(1),
+            )
+        }
+        contentHost.addView(
+            timerEndBanner,
+            frameParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL, top = 2f),
+        )
+
         renderStep(focusStep = initial)
+    }
+
+    /** 右侧计时卡：`本步计时` + 圆环 + `中火 · 8 分钟` + 主按钮 + `长按 OK 手动计时` + 多计时切换 / 重置 / +1 分钟。 */
+    private fun buildTimerCard(): LinearLayout {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            clipChildren = false
+            setDesignPadding(12f, 12f, 12f, 11f)
+            background = Shapes.gradient(
+                intArrayOf(0xFF211812.toInt(), 0xFF1A1310.toInt()),
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                UiScale.dpf(14f),
+                color(R.color.card_line),
+                dp(0.6f).coerceAtLeast(1),
+            )
+        }
+
+        val label = textView("本步计时", 10.5f, color(R.color.on_surface_variant)).apply {
+            gravity = Gravity.CENTER
+            setLetterSpacing(0.04f)
+        }
+        card.addView(label, linearParams(width = ViewGroup.LayoutParams.MATCH_PARENT))
+
+        timerRing = TvTimerRingView(this).apply { id = View.generateViewId() }
+        card.addView(timerRing, linearParams(width = dp(TvTimerRingView.DESIGN_SIZE_DP), height = dp(TvTimerRingView.DESIGN_SIZE_DP), top = 5f, bottom = 3f))
+
+        timerSubText = textView("", 10.5f, color(R.color.on_surface_variant)).apply {
+            gravity = Gravity.CENTER
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        card.addView(timerSubText, linearParams(width = ViewGroup.LayoutParams.MATCH_PARENT))
+
+        timerToggleBtn = Widgets.primaryPill(this, TIMER_START_LABEL, 13f).apply {
+            id = View.generateViewId()
+            setDesignPadding(8f, 4f, 8f, 4f)
+            setOnClickListener { toggleActiveTimer() }
+            setOnLongClickListener {
+                manualTimer()
+                true
+            }
+        }
+        card.addView(timerToggleBtn, linearParams(width = ViewGroup.LayoutParams.MATCH_PARENT, height = dp(28f), top = 5f))
+
+        val tiny = textView("长按 OK 手动计时", 9.5f, color(R.color.text_tertiary)).apply {
+            gravity = Gravity.CENTER
+        }
+        card.addView(tiny, linearParams(width = ViewGroup.LayoutParams.MATCH_PARENT, top = 3f))
+
+        // 多个计时器：主环显示当前选中，下方列出可切换的芯片（并行计时全部保留）
+        timerChipsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = false
+            visibility = View.GONE
+        }
+        card.addView(timerChipsRow, linearParams(width = ViewGroup.LayoutParams.MATCH_PARENT, top = 5f))
+
+        // 重置 / +1 分钟（保留既有能力，做成低调小按钮，不做橙底）
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            clipChildren = false
+        }
+        timerResetBtn = Widgets.ghostPill(this, "重置", 9.5f).apply {
+            id = View.generateViewId()
+            setDesignPadding(8f, 4f, 8f, 4f)
+            setOnClickListener { resetActiveTimer() }
+        }
+        timerPlusBtn = Widgets.ghostPill(this, "+1 分钟", 9.5f).apply {
+            id = View.generateViewId()
+            setDesignPadding(8f, 4f, 8f, 4f)
+            setOnClickListener { plusOneMinute() }
+        }
+        actions.addView(timerResetBtn, linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, height = dp(21f)))
+        actions.addView(timerPlusBtn, linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, height = dp(21f), left = 5f))
+        card.addView(actions, linearParams(top = 5f))
+
+        return card
     }
 
     private fun renderStep(focusStep: Boolean) {
         val step = steps.getOrNull(stepIndex) ?: return
-        stepTag?.text = StepCopy.stepTag(step, steps.size)
-        stepSectionTag?.let { view ->
-            val title = StepCopy.sectionLine(step)
-            view.text = title.orEmpty()
-            view.visibility = if (title != null) View.VISIBLE else View.GONE
-        }
+        stepTag?.text = progressCaption(step, steps.size)
         stepText?.let { view ->
-            // 43 / 36 / 28 设计 sp 三档（45–120 字降一档，避免 5 行时把计时面板挤下去，C5）
-            view.designTextSize(step.fontSizeDesignSp)
+            // 78px 等效大字（39 设计 sp）；中等步骤 32、超长步骤 25
+            view.designTextSize(stepFontDesignSp(step))
             view.text = buildHighlighted(step.text)
         }
         stepScroll?.scrollTo(0, 0)
 
         rebuildTimerPanel(step)
         wireStepFocus(step)
+        updateProgressBar()
 
         prevBtn?.let { btn ->
             val enabled = stepIndex > 0
             btn.isEnabled = enabled
             btn.alpha = if (enabled) 1f else 0.35f
-            btn.text = if (enabled) {
-                "‹ 上一步 · ${CookingSteps.summary(steps[stepIndex - 1].text)}"
-            } else {
-                "‹ 上一步"
-            }
         }
         nextBtn?.let { btn ->
-            val hasNext = stepIndex < steps.lastIndex
-            btn.text = if (hasNext) {
-                "下一步 · ${CookingSteps.summary(steps[stepIndex + 1].text)} ›"
-            } else {
-                "完成做饭 ›"
-            }
+            btn.text = if (stepIndex < steps.lastIndex) "下一步 ›" else "完成做饭 ›"
         }
-        updateProgressRow()
         recipe?.let { store.updateProgress(it.uid, stepIndex, steps.size) }
         if (focusStep) {
-            stepScroll?.post { stepScroll?.requestFocus() }
+            // 步骤文字只阅读，不拿焦点；进入一步时焦点直接落在主操作上：
+            // 有计时 → 「开始计时」；无计时 → 「下一步」（最后一步为「完成做饭」）。
+            val target = if (stepTimerEntries(stepIndex, step).isNotEmpty()) timerToggleBtn else nextBtn
+            target?.post { if (!target.hasFocus()) target.requestFocus() }
         }
+        speakCurrentStep()
+    }
+
+    /** 进度行文案：`第 N 步 / 共 T 步 · 阶段 S · 标题`（单阶段不写「阶段 1」，无标题不追加）。 */
+    private fun progressCaption(step: CookStep, total: Int): String = buildString {
+        append("第 ").append(step.number).append(" 步 / 共 ").append(total).append(" 步")
+        step.sectionNumber?.let { append("  ·  阶段 ").append(it) }
+        StepCopy.sectionLine(step)?.let { append(" · ").append(it) }
+    }
+
+    /** 步骤大字三档：≤44 字 39；45–120 字 32；>120 字 25。 */
+    private fun stepFontDesignSp(step: CookStep): Float = when {
+        step.chars > CookStep.LONG_STEP_CHARS -> STEP_FONT_SMALL_SP
+        step.chars > CookStep.MEDIUM_STEP_CHARS -> STEP_FONT_MEDIUM_SP
+        else -> STEP_FONT_LARGE_SP
     }
 
     /**
-     * 焦点链路（C1）：步骤区 DOWN 落到主按钮「开始计时 / 暂停计时」（本步无计时器时落到上一步 / 下一步按钮）；
-     * 计时主按钮 / 步骤切换按钮 UP 回到步骤区。
+     * 焦点只在操作控件之间流转，步骤文字不参与：
+     * - 有计时本步：主焦点「开始计时」，顶栏 DOWN 直达它；UP 回顶栏「语音朗读」；
+     * - 无计时的本步：主焦点「下一步」，顶栏 DOWN 直达它；UP 回顶栏。
      */
     private fun wireStepFocus(step: CookStep) {
-        val scroll = stepScroll ?: return
-        val hasTimers = step.timers.any { it.seconds > 0 }
-        scroll.nextFocusDownId = when {
-            hasTimers -> timerToggleBtn?.id ?: 0
-            stepIndex > 0 -> prevBtn?.id ?: 0
-            else -> nextBtn?.id ?: 0
-        }
-        timerToggleBtn?.nextFocusUpId = scroll.id
-        prevBtn?.nextFocusUpId = scroll.id
-        nextBtn?.nextFocusUpId = scroll.id
-    }
-
-    private fun advanceStep(focusStep: Boolean) {
-        if (stepIndex < steps.lastIndex) {
-            gotoStep(stepIndex + 1, focusStep)
+        val hasTimers = stepTimerEntries(stepIndex, step).isNotEmpty()
+        val primary = if (hasTimers) timerToggleBtn else nextBtn
+        val primaryId = primary?.id ?: 0
+        speakPill.nextFocusDownId = primaryId
+        exitBtn.nextFocusDownId = primaryId
+        if (hasTimers) {
+            timerToggleBtn?.nextFocusUpId = speakPill.id
+            prevBtn?.nextFocusUpId = timerToggleBtn?.id ?: speakPill.id
+            nextBtn?.nextFocusUpId = timerToggleBtn?.id ?: speakPill.id
         } else {
-            finishSteps()
+            prevBtn?.nextFocusUpId = speakPill.id
+            nextBtn?.nextFocusUpId = speakPill.id
         }
     }
 
@@ -651,41 +832,30 @@ class CookActivity : TvActivity() {
         )
     }
 
-    private fun updateProgressRow() {
-        val row = progressRow
-        row.removeAllViews()
+    private fun updateProgressBar() {
         val total = steps.size
         if (total <= 0) return
-        val gap = 2f
-        val available = 360f
-        val segWidth = ((available - gap * (total - 1)) / total).coerceIn(2.5f, 9f)
-        // 进度条：已完成为暗暖灰、当前步为暖白、未做为深灰（橙色不再用于进度条，只留给焦点环）
-        val doneColor = 0xFF5A4C40.toInt()
-        val futureColor = 0xFF33261E.toInt()
-        for (i in 0 until total) {
-            val seg = View(this)
-            val fill = when {
-                i < stepIndex -> doneColor
-                i == stepIndex -> color(R.color.on_surface)
-                else -> futureColor
-            }
-            seg.background = Shapes.roundRect(fill, UiScale.dpf(1.5f).coerceAtLeast(2f))
-            val w = if (i == stepIndex) segWidth + 5f else segWidth
-            row.addView(
-                seg,
-                LinearLayout.LayoutParams(dp(w), dp(3f)).apply { marginEnd = dp(gap) },
-            )
+        val fraction = ((stepIndex + 1).toFloat() / total.toFloat()).coerceIn(0f, 1f)
+        val fillLp = progressFill?.layoutParams as? LinearLayout.LayoutParams
+        if (fillLp != null) {
+            fillLp.weight = fraction.coerceAtLeast(0.0001f)
+            progressFill?.layoutParams = fillLp
         }
-        progressText.text = "步骤 ${stepIndex + 1} / $total"
+        val restLp = progressRest?.layoutParams as? LinearLayout.LayoutParams
+        if (restLp != null) {
+            restLp.weight = (1f - fraction).coerceAtLeast(0f)
+            progressRest?.layoutParams = restLp
+        }
     }
 
     // ---------------------------------------------------------------- 计时器
 
-    private fun stepTimerEntries(step: CookStep): List<Pair<Int, StepTimer>> {
-        val out = ArrayList<Pair<Int, StepTimer>>()
+    private fun stepTimerEntries(stepIdx: Int, step: CookStep): List<TimerEntry> {
+        val out = ArrayList<TimerEntry>()
         step.timers.forEachIndexed { index, timer ->
-            if (timer.seconds > 0) out += index to timer
+            if (timer.seconds > 0) out += TimerEntry(index, timer)
         }
+        manualTimers[stepIdx]?.let { out += TimerEntry(MANUAL_TIMER_INDEX, it.spec) }
         return out
     }
 
@@ -694,48 +864,64 @@ class CookActivity : TvActivity() {
 
     private fun currentActiveTimer(): ActiveTimer? {
         val step = steps.getOrNull(stepIndex) ?: return null
-        val entries = stepTimerEntries(step)
+        val entries = stepTimerEntries(stepIndex, step)
         if (entries.isEmpty()) return null
-        val (timerIdx, spec) = entries[activeTimerIndex.coerceIn(0, entries.lastIndex)]
-        return activeTimerFor(stepIndex, timerIdx, spec)
+        val entry = entries[activeTimerIndex.coerceIn(0, entries.lastIndex)]
+        return activeTimerFor(stepIndex, entry.timerIndex, entry.spec)
+    }
+
+    /** 计时标签：数据计时器走 `CookingTimers.label`（`中火 · 8 分钟`）；手动计时显示 `手动 · N 分钟`。 */
+    private fun timerLabelOf(entry: TimerEntry, timer: ActiveTimer?): String {
+        if (entry.timerIndex == MANUAL_TIMER_INDEX) {
+            val secs = (timer?.totalSeconds ?: entry.spec.seconds).coerceAtLeast(0)
+            val text = if (secs > 0 && secs % 60 == 0) "${secs / 60} 分钟" else CookingTimers.format(secs)
+            return "手动 · $text"
+        }
+        return CookingTimers.label(entry.spec)
     }
 
     private fun rebuildTimerPanel(step: CookStep) {
-        val panel = timerPanel ?: return
-        val chipsRow = timerChipsRow ?: return
-        val entries = stepTimerEntries(step)
-        val chipHadFocus = chipsRow.findFocus() != null
-        chipsRow.removeAllViews()
+        val column = timerColumn ?: return
+        val chips = timerChipsRow ?: return
+        val entries = stepTimerEntries(stepIndex, step)
+        val chipHadFocus = chips.findFocus() != null
+        chips.removeAllViews()
         if (entries.isEmpty()) {
-            panel.visibility = View.GONE
+            chips.visibility = View.GONE
+            column.visibility = View.GONE
             noTimerHint?.visibility = View.VISIBLE
+            updateTimerStatus()
             return
         }
-        panel.visibility = View.VISIBLE
+        column.visibility = View.VISIBLE
         noTimerHint?.visibility = View.GONE
         if (activeTimerIndex > entries.lastIndex) activeTimerIndex = 0
-        entries.forEachIndexed { i, (timerIdx, spec) ->
-            val chip = Widgets.chip(this, CookingTimers.label(spec), 9.5f)
-            chip.isSelected = i == activeTimerIndex
-            chip.maxLines = 1
-            chip.setOnClickListener {
-                if (i != activeTimerIndex) {
-                    activeTimerIndex = i
-                    refreshTimerUi()
-                } else {
-                    toggleActiveTimer()
+        val multiple = entries.size > 1
+        chips.visibility = if (multiple) View.VISIBLE else View.GONE
+        if (multiple) {
+            entries.forEachIndexed { i, entry ->
+                val timer = activeTimerFor(stepIndex, entry.timerIndex, entry.spec)
+                val chip = Widgets.chip(this, timerLabelOf(entry, timer), 9.5f)
+                chip.isSelected = i == activeTimerIndex
+                chip.maxLines = 1
+                chip.ellipsize = TextUtils.TruncateAt.END
+                chip.setOnClickListener {
+                    if (i != activeTimerIndex) {
+                        activeTimerIndex = i
+                        refreshTimerUi()
+                    } else {
+                        toggleActiveTimer()
+                    }
                 }
-                refreshTimerUi()
+                chip.tag = "timer:$i"
+                chips.addView(
+                    chip,
+                    linearParams(width = ViewGroup.LayoutParams.MATCH_PARENT, top = if (i == 0) 0f else 4f),
+                )
             }
-            chip.tag = "timer:$i"
-            chipsRow.addView(
-                chip,
-                linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, left = if (i == 0) 0f else 5f),
-            )
-            activeTimerFor(stepIndex, timerIdx, spec)
         }
         if (chipHadFocus) {
-            (chipsRow.getChildAt(activeTimerIndex.coerceIn(0, entries.lastIndex)) as? View)?.let { chip ->
+            chips.getChildAt(activeTimerIndex.coerceIn(0, entries.lastIndex))?.let { chip ->
                 chip.post { if (!chip.isFocused) chip.requestFocus() }
             }
         }
@@ -745,41 +931,37 @@ class CookActivity : TvActivity() {
     private fun refreshTimerUi() {
         if (phase != Phase.STEPS) return
         val step = steps.getOrNull(stepIndex) ?: return
-        val entries = stepTimerEntries(step)
+        val entries = stepTimerEntries(stepIndex, step)
         if (entries.isEmpty()) return
         val index = activeTimerIndex.coerceIn(0, entries.lastIndex)
-        val (timerIdx, spec) = entries[index]
-        val timer = activeTimerFor(stepIndex, timerIdx, spec)
+        val entry = entries[index]
+        val timer = activeTimerFor(stepIndex, entry.timerIndex, entry.spec)
 
-        timerDisplay?.text = CookingTimers.format(timer.remaining)
-        // 计时数字统一暖白（状态靠文案「计时中 / 到点」与按钮文字表达，不用橙/琥珀色文字）
-        timerDisplay?.setTextColor(color(R.color.on_surface))
-        timerDetail?.text = buildString {
-            append(CookingTimers.detail(spec))
-            when {
-                timer.finished -> append(" · 到点")
-                timer.running -> append(" · 计时中")
-            }
+        timerRing?.setTime(timer.remaining, timer.totalSeconds.coerceAtLeast(1))
+        val sub = buildString {
+            append(timerLabelOf(entry, timer))
+            if (timer.finished) append(" · 到点")
         }
-        timerToggleBtn?.text = when {
-            timer.running -> "暂停计时"
+        timerSubText?.let { if (it.text.toString() != sub) it.text = sub }
+        val toggleLabel = when {
+            timer.running -> "暂停"
             timer.finished -> "重新开始"
-            else -> "开始计时"
+            timer.remaining < timer.totalSeconds -> "继续"
+            else -> TIMER_START_LABEL
         }
-        val chipsRow = timerChipsRow
-        if (chipsRow != null) {
-            entries.forEachIndexed { i, (idx, specI) ->
-                val chip = chipsRow.getChildAt(i) as? TextView ?: return@forEachIndexed
+        timerToggleBtn?.let { if (it.text.toString() != toggleLabel) it.text = toggleLabel }
+
+        val chips = timerChipsRow
+        if (chips != null && entries.size > 1) {
+            entries.forEachIndexed { i, e ->
+                val chip = chips.getChildAt(i) as? TextView ?: return@forEachIndexed
                 chip.isSelected = i == index
-                val t = activeTimerFor(stepIndex, idx, specI)
-                chip.text = buildString {
-                    append(CookingTimers.label(specI))
-                    if (t.finished) {
-                        append(" · 到点")
-                    } else if (t.running) {
-                        append(" · ").append(CookingTimers.format(t.remaining))
-                    }
+                val t = activeTimerFor(stepIndex, e.timerIndex, e.spec)
+                val label = buildString {
+                    append(timerLabelOf(e, t))
+                    if (t.finished) append(" · 到点")
                 }
+                if (chip.text.toString() != label) chip.text = label
             }
         }
         updateTimerStatus()
@@ -789,12 +971,22 @@ class CookActivity : TvActivity() {
         if (!::timerStatusText.isInitialized) return
         val running = timers.values.filter { it.running }
         if (running.isEmpty()) {
-            timerStatusText.visibility = View.GONE
+            if (timerStatusText.visibility != View.GONE) timerStatusText.visibility = View.GONE
             return
         }
         val soonest = running.minOf { it.remaining }
         timerStatusText.visibility = View.VISIBLE
-        timerStatusText.text = "计时中 ${running.size} 个 · 最快 ${CookingTimers.format(soonest)}"
+        val text = "计时中 ${running.size} 个 · 最快 ${CookingTimers.format(soonest)}"
+        if (timerStatusText.text.toString() != text) timerStatusText.text = text
+    }
+
+    private fun startTimer(timer: ActiveTimer) {
+        if (timer.remaining <= 0) timer.remaining = timer.totalSeconds
+        timer.finished = false
+        timer.endAtElapsed = SystemClock.elapsedRealtime() + timer.remaining * 1000L
+        timer.running = true
+        handler.removeCallbacks(ticker)
+        handler.postDelayed(ticker, 250L)
     }
 
     private fun toggleActiveTimer() {
@@ -806,11 +998,7 @@ class CookActivity : TvActivity() {
         if (timer.running) {
             timer.running = false
         } else {
-            if (timer.remaining <= 0) timer.remaining = timer.totalSeconds
-            timer.endAtElapsed = SystemClock.elapsedRealtime() + timer.remaining * 1000L
-            timer.running = true
-            handler.removeCallbacks(ticker)
-            handler.postDelayed(ticker, 250L)
+            startTimer(timer)
         }
         refreshTimerUi()
     }
@@ -830,6 +1018,39 @@ class CookActivity : TvActivity() {
         timer.remaining += 60
         if (timer.running) timer.endAtElapsed += 60_000L
         refreshTimerUi()
+    }
+
+    /**
+     * 长按 OK 手动计时：
+     * - 本步已有计时 → 当前计时 +1 分钟（未运行则同时开始）；
+     * - 本步没有可识别计时 → 新建 1 分钟手动计时并开始（计时卡随之出现）。
+     */
+    private fun manualTimer() {
+        if (phase != Phase.STEPS) return
+        val step = steps.getOrNull(stepIndex) ?: return
+        val entries = stepTimerEntries(stepIndex, step)
+        if (entries.isEmpty()) {
+            val manual = ActiveTimer(stepIndex, MANUAL_TIMER_INDEX, StepTimer(raw = "1 分钟", seconds = 60))
+            manualTimers[stepIndex] = manual
+            timers["$stepIndex:$MANUAL_TIMER_INDEX"] = manual
+            activeTimerIndex = 0
+            startTimer(manual)
+            rebuildTimerPanel(step)
+            wireStepFocus(step)
+            toast("已开始手动计时：1 分钟")
+            return
+        }
+        val timer = currentActiveTimer() ?: return
+        timer.finished = false
+        timer.totalSeconds += 60
+        timer.remaining += 60
+        if (timer.running) {
+            timer.endAtElapsed += 60_000L
+        } else {
+            startTimer(timer)
+        }
+        refreshTimerUi()
+        toast("手动计时 +1 分钟")
     }
 
     private fun tickTimers() {
@@ -856,15 +1077,19 @@ class CookActivity : TvActivity() {
         }
     }
 
+    /** 计时结束：只提示 +（朗读开时）播报，**不自动跳步**。 */
     private fun onTimerFinished(timer: ActiveTimer) {
-        val label = CookingTimers.label(timer.spec)
+        val label = if (timer.timerIndex == MANUAL_TIMER_INDEX) "手动计时" else CookingTimers.label(timer.spec)
         toast("计时结束：$label")
-        val banner = timerEndBanner ?: return
-        banner.text = "计时结束 · $label（不会自动切换步骤，请手动按下一步）"
-        banner.visibility = View.VISIBLE
-        handler.postDelayed({
-            if (banner === timerEndBanner) banner.visibility = View.GONE
-        }, 8000L)
+        val banner = timerEndBanner
+        if (banner != null) {
+            banner.text = "计时结束 · $label（不会自动切换步骤，请手动按下一步）"
+            banner.visibility = View.VISIBLE
+            handler.postDelayed({
+                if (timerEndBanner === banner) banner.visibility = View.GONE
+            }, 8000L)
+        }
+        if (speakOn) ensureSpeech().speak(TIMER_FINISH_SPEECH)
     }
 
     // ---------------------------------------------------------------- 完成页
@@ -875,8 +1100,12 @@ class CookActivity : TvActivity() {
         store.clearProgress(r.uid)
         store.markViewed(r.uid)
         handler.removeCallbacks(ticker)
+        // 完成页不再跑计时：全部计时停止（保留在 tabs 里供回看，不再 tick）
+        timers.values.forEach { it.running = false }
+        speech?.stop()
         phase = Phase.DONE
         updateHintBar()
+        updateTimerStatus()
         contentHost.removeAllViews()
 
         val page = LinearLayout(this).apply {
@@ -939,11 +1168,15 @@ class CookActivity : TvActivity() {
             message = "进度已保存到首页「继续做饭」，随时可以接着做。",
             confirmText = "退出",
             cancelText = "继续做饭",
-            onConfirm = { finish() },
+            onConfirm = {
+                speech?.stop()
+                finish()
+            },
         ).show()
     }
 
     private fun goHome() {
+        speech?.stop()
         startActivity(
             Intent(this, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
@@ -956,6 +1189,22 @@ class CookActivity : TvActivity() {
         private const val EXTRA_RECIPE_ID = "recipe_id"
         private const val EXTRA_RESUME = "resume"
         private const val KEY_STEP_INDEX = "cook_step_index"
+
+        /** 长按 OK 手动计时的手动计时槽位下标（数据计时器为 0..n）。 */
+        private const val MANUAL_TIMER_INDEX = -1
+
+        private const val STEP_FONT_LARGE_SP = 39f
+        private const val STEP_FONT_MEDIUM_SP = 32f
+        private const val STEP_FONT_SMALL_SP = 25f
+
+        private const val NO_TIMER_HINT = "本步没有可识别的计时 · 按 OK 或「下一步」继续 · 长按 OK 手动计时"
+        private const val TIMER_START_LABEL = "▶ 开始计时"
+        private const val TIMER_FINISH_SPEECH = "计时结束，请进行下一步"
+
+        private const val SPEAK_ON_LABEL = "◉ 语音朗读 开"
+        private const val SPEAK_OFF_LABEL = "○ 语音朗读 关"
+        private const val SPEAK_UNAVAILABLE_LABEL = "○ 语音朗读 不可用"
+        private const val SPEECH_UNAVAILABLE_TOAST = "本机未安装中文语音引擎"
 
         fun intent(context: Context, recipeId: String, resume: Boolean = false): Intent =
             Intent(context, CookActivity::class.java)

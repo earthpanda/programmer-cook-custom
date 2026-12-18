@@ -1,8 +1,11 @@
 package com.yexingyu.howtocook.tv.logic
 
 import com.yexingyu.howtocook.tv.data.DirectoryAssetSource
+import com.yexingyu.howtocook.tv.data.Recipe
 import com.yexingyu.howtocook.tv.data.RecipeRepository
 import com.yexingyu.howtocook.tv.data.RecipeRepositoryTest
+import com.yexingyu.howtocook.tv.data.StepItem
+import com.yexingyu.howtocook.tv.data.Steps
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -54,6 +57,52 @@ class RecipeFiltersTest {
         assertEquals("约 30 分钟 · 难度 ★★★", RecipeFilters.cardSubtitle(potato))
         val unknown = repo.allRecipes().first { it.estimatedMinutes == null }
         assertEquals("难度 ${"★".repeat(unknown.difficulty)}", RecipeFilters.cardSubtitle(unknown))
+    }
+
+    @Test
+    fun airFryerFilterMatchesRealData() {
+        val all = repo.allRecipes()
+        val hits = RecipeFilters.apply(all, RecipeFilter.AIR_FRYER)
+        assertEquals(10, hits.size)
+        assertEquals(10, RecipeFilters.count(all, RecipeFilter.AIR_FRYER))
+        assertTrue("命中项都必须提到空气炸锅", hits.all { RecipeFilters.mentionsAirFryer(it) })
+        assertTrue("应包含工具写空气炸锅的菜", hits.any { r -> r.tools.any { it.contains("空气炸锅") } })
+        assertTrue(
+            "应包含只在原料 / 步骤 / searchText 里提到空气炸锅的菜",
+            hits.any { r -> r.tools.none { it.contains("空气炸锅") } },
+        )
+        assertTrue(hits.any { r -> r.steps.flat.any { it.text.contains("空气炸锅") } || r.searchText.contains("空气炸锅") })
+        assertTrue("拔丝土豆不该命中", RecipeFilters.apply(all, RecipeFilter.AIR_FRYER).none { it.name == "拔丝土豆" })
+        assertTrue(RecipeFilter.AIR_FRYER.matches(all.first { it.name == "空气炸锅脆皮现腌炸鸡" }))
+
+        // 枚举 key / label / fromKey
+        assertEquals("airfryer", RecipeFilter.AIR_FRYER.key)
+        assertEquals("空气炸锅", RecipeFilter.AIR_FRYER.label)
+        assertEquals(RecipeFilter.AIR_FRYER, RecipeFilter.fromKey("airfryer"))
+        // 既有筛选不受影响
+        assertEquals(156, RecipeFilters.count(all, RecipeFilter.WITHIN_30))
+        assertEquals(134, RecipeFilters.count(all, RecipeFilter.DIFFICULTY_LE_2))
+        assertEquals(79, RecipeFilters.count(all, RecipeFilter.WITHIN_15))
+    }
+
+    @Test
+    fun airFryerFilterIsSafeOnEmptyAndSyntheticInput() {
+        assertTrue(RecipeFilters.apply(emptyList(), RecipeFilter.AIR_FRYER).isEmpty())
+        assertEquals(0, RecipeFilters.count(emptyList(), RecipeFilter.AIR_FRYER))
+        // 空菜谱（没有任何字段）安全返回 false
+        assertFalse(RecipeFilter.AIR_FRYER.matches(Recipe()))
+        // tools / 原料 / 步骤 / searchText 任一命中即算
+        assertTrue(RecipeFilter.AIR_FRYER.matches(Recipe(id = "x", name = "x", tools = listOf("空气炸锅"))))
+        assertTrue(RecipeFilter.AIR_FRYER.matches(Recipe(id = "x", name = "x", ingredientsRaw = listOf("空气炸锅纸 1 张"))))
+        assertTrue(
+            RecipeFilter.AIR_FRYER.matches(
+                Recipe(id = "x", name = "x", steps = Steps(flat = listOf(StepItem(text = "放入空气炸锅 180 度 10 分钟")))),
+            ),
+        )
+        assertTrue(RecipeFilter.AIR_FRYER.matches(Recipe(id = "x", name = "x", searchText = "鸡翅 空气炸锅 快手")))
+        assertFalse(RecipeFilter.AIR_FRYER.matches(Recipe(id = "x", name = "x", tools = listOf("烤箱"), searchText = "烤箱 蛋糕")))
+        // 空白关键字不当命中
+        assertFalse(RecipeFilters.mentionsAirFryer(Recipe(tools = listOf("空气炸锅")), keyword = "  "))
     }
 
     @Test

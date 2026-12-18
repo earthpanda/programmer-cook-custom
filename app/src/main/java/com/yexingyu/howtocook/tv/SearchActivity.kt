@@ -44,10 +44,14 @@ import kotlinx.coroutines.withContext
 
 /**
  * 搜索页（0.2.7 起 26 键 QWERTY 字母键盘；旧的数字键盘搜索已整体移除）：
- * - 布局固定上下两区（互不遮挡）：
- *   上半屏（weight=1）= 顶栏（返回 + 大字输入显示 + 命中数）+ 候选行 + 结果列表 / 热门搜索；
- *   下半屏（贴底、水平居中）= 26 键键盘，**只含按键**（QWERTYUIOP / ASDFGHJKL / ZXCVBNM + 功能行 [空格][删除][清空]）——
+ * - 页面纵向三段、彼此硬隔离：
+ *   ① 顶栏（固定）= 返回 + 大字输入显示 + 右侧「命中 N 道」；
+ *   ② 结果 / 热门区（weight=1，**本页单独严格裁剪**：clipChildren=true + clipToPadding=true，底部留 14 设计 dp）
+ *      = 结果列表 / 热门搜索；多于一屏时只在本区内滚动，结果行绝不画到键盘上（v0.4.0 修复「结果与键盘重合」）；
+ *   ③ 键盘停靠区（贴底、wrap_content、水平居中）= 不透明底色 + 顶部细分隔线 + 26 键键盘，**只含按键**
+ *      （QWERTYUIOP / ASDFGHJKL / ZXCVBNM + 功能行 [空格][删除][清空]）——
  *   v0.3.1 起键盘区不再放任何词卡：热门搜索只在未输入时于上半屏显示一次（不重复、不粘键盘）；
+ *   v0.4.0 起删除顶部候选摘要行（与下方结果列表重复、又挤占结果区高度），命中数仍在顶栏右侧；
  * - 键盘「阶梯对称式」居中：字母三行每行以屏幕中心线为轴水平居中（第 2 行相对第 1 行缩进 35.5、第 3 行再向内 71 设计 dp），
  *   功能行同样居中，整块键盘居中于屏幕底部；几何见 `logic/QwertyKeyboard.kt` 的 `QwertyLayout`；
  * - 搜索自动识别、无需切模式：首字母（`hsr` → 红烧肉系列）、全拼（`mala` / `hongshao` / 完整 `hongshaorou`）、
@@ -63,7 +67,6 @@ class SearchActivity : TvActivity() {
     private lateinit var loadingView: TextView
     private lateinit var backBtn: TextView
     private lateinit var inputDisplay: TextView
-    private lateinit var candidateText: TextView
     private lateinit var hitCountText: TextView
     private lateinit var resultsScroll: FocusableScrollView
     private lateinit var resultsColumn: LinearLayout
@@ -135,14 +138,15 @@ class SearchActivity : TvActivity() {
 
     private fun buildContent() {
         root.removeAllViews()
+        // 页面三段纵向排布：顶栏（固定）→ 结果 / 热门区（weight=1，本页严格裁剪）→ 键盘停靠区（wrap_content 贴底）。
+        // 外层不带左右内边距：顶栏 / 结果区各自留 SAFE_SIDE_DP，键盘停靠区通栏（不透明底 + 分隔线通栏），视觉彻底分层。
         val main = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setDesignPadding(TvActivity.SAFE_SIDE_DP, TvActivity.SAFE_TOP_DP, TvActivity.SAFE_SIDE_DP, 0f)
             clipChildren = false
         }
         root.addView(main, frameParams(height = ViewGroup.LayoutParams.MATCH_PARENT, bottom = TvActivity.CONTENT_BOTTOM_MARGIN_DP))
 
-        // ---- 顶栏：返回 + 大字输入显示 + 命中数
+        // ---- 顶栏（固定）：返回 + 大字输入显示 + 命中数
         val top = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -192,19 +196,27 @@ class SearchActivity : TvActivity() {
         hitCountText = textView("", 11f, color(R.color.on_surface_variant), bold = true)
         hitCountText.maxLines = 1
         top.addView(hitCountText, linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, left = 10f))
-        main.addView(top, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(30f)))
+        main.addView(
+            top,
+            linearParams(
+                height = dp(30f),
+                left = TvActivity.SAFE_SIDE_DP,
+                top = TvActivity.SAFE_TOP_DP,
+                right = TvActivity.SAFE_SIDE_DP,
+            ),
+        )
 
-        candidateText = textView("", 10.5f, color(R.color.on_surface_variant))
-        candidateText.maxLines = 1
-        candidateText.ellipsize = TextUtils.TruncateAt.END
-        main.addView(candidateText, linearParams(height = dp(17f), top = 3f))
+        // v0.4.0：顶部候选摘要行已删除（与下方结果列表重复，且挤占结果区高度）；命中数仍在顶栏右侧。
 
-        // ---- 上半屏（weight=1）：结果列表 / 热门搜索（键盘固定在下半屏，互不遮挡）
+        // ---- 结果 / 热门区（weight=1）：本页单独开启严格裁剪 → 结果行只在本区内滚动，绝不画到键盘上
+        // 注意：FocusableScrollView 全局默认 clipChildren=false / clipToPadding=false（详情 / 做饭页靠它让焦点放大不被裁），
+        // 这里只在本页覆盖，不改全局。底部留 RESULT_BOTTOM_GAP_DP（14 设计 dp，12–16 区间）→ 最后一条结果停在键盘上方。
         resultsScroll = FocusableScrollView(this).apply {
             isFillViewport = false
             scrollKeysEnabled = false
-            clipToPadding = false
-            setDesignPadding(2f, 2f, 2f, 2f)
+            clipChildren = true
+            clipToPadding = true
+            setDesignPadding(2f, 0f, 2f, RESULT_BOTTOM_GAP_DP)
             // 滚动容器本身不接收焦点：焦点落在结果行 / 热门词 chip 上
             isFocusable = false
             isFocusableInTouchMode = false
@@ -217,12 +229,30 @@ class SearchActivity : TvActivity() {
             resultsColumn,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
         )
-        main.addView(resultsScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply {
-            topMargin = dp(4f)
-        })
+        main.addView(
+            resultsScroll,
+            linearParams(
+                height = 0,
+                left = TvActivity.SAFE_SIDE_DP,
+                top = 4f,
+                right = TvActivity.SAFE_SIDE_DP,
+            ).apply { weight = 1f },
+        )
 
-        // ---- 下半屏：26 键 QWERTY 键盘（阶梯对称式居中置底；只含按键）
-        // 外层容器宽度撑满、gravity=CENTER_HORIZONTAL；每行 wrap_content → 每行以屏幕中心线为轴水平居中。
+        // ---- 键盘停靠区（贴底、wrap_content）：通栏不透明底色 + 顶部细分隔线 → 与上方结果区视觉彻底分层
+        // 停靠区本身完全包住键盘（键盘焦点环 / 1.05× 放大仍在停靠区内绘制，不被裁切）。
+        val keyboardDock = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = false
+            clipToPadding = false
+            setBackgroundColor(color(R.color.bg_sunken))
+        }
+        keyboardDock.addView(
+            View(this).apply { setBackgroundColor(color(R.color.outline)) },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1f).coerceAtLeast(1)),
+        )
+        // 26 键 QWERTY 键盘（阶梯对称式居中置底；只含按键）：容器宽度撑满、gravity=CENTER_HORIZONTAL；
+        // 每行 wrap_content → 每行以屏幕中心线为轴水平居中。
         // 上下各留 6 / 4 设计 dp、左右由行自身居中留出 ≥79.5 设计 dp：焦点环（外扩 2–3dp）与放大 1.05× 不会被裁切。
         keyboardPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -232,11 +262,13 @@ class SearchActivity : TvActivity() {
             setDesignPadding(4f, 6f, 4f, 4f)
         }
         buildKeyboard()
-        main.addView(
+        keyboardDock.addView(
             keyboardPanel,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(2f)
-            },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+        )
+        main.addView(
+            keyboardDock,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
         )
 
         addHintBar(
@@ -393,7 +425,6 @@ class SearchActivity : TvActivity() {
         if (input.isBlank) {
             inputDisplay.text = PLACEHOLDER_INPUT
             inputDisplay.setTextColor(color(R.color.text_tertiary))
-            candidateText.text = "还没输入 · 用下方键盘输入菜名 / 拼音首字母，或选一个热门搜索"
             hitCountText.text = ""
             currentHits = emptyList()
             buildSuggestions()
@@ -402,17 +433,9 @@ class SearchActivity : TvActivity() {
             inputDisplay.setTextColor(color(R.color.on_surface))
             currentHits = SearchQueries.search(repo, input.value, DEFAULT_LIMIT)
             hitCountText.text = "命中 ${currentHits.size} 道"
-            candidateText.text = buildCandidateLine()
             buildResultList()
         }
         resultsScroll.scrollTo(0, 0)
-    }
-
-    private fun buildCandidateLine(): String {
-        // 无命中时结果区已有「没有找到 + 试试」两行提示，候选行留空避免重复
-        if (currentHits.isEmpty()) return ""
-        val top = currentHits.take(4).joinToString(" · ") { "${it.entry.name}（${SearchQueries.matchLabel(it)}）" }
-        return "候选：$top"
     }
 
     /** 无输入时上半屏：热门搜索 chips + 用法提示（不含原料推荐区块）。 */
@@ -692,6 +715,9 @@ class SearchActivity : TvActivity() {
         // 键盘几何常量（键宽 / 键距 / 键高 / 行距 / 功能键宽）统一在 logic/QwertyKeyboard.kt 的 QwertyLayout（纯函数可单测）
         private const val PLACEHOLDER_INPUT = "输入菜名 / 拼音首字母 / 全拼（hsr → 红烧肉）"
         private const val EXTRA_QUERY = "query"
+
+        /** 结果区底部内边距（设计 dp）= 14（介于 12–16）：最后一条结果与键盘停靠区之间留白，不贴分隔线。 */
+        const val RESULT_BOTTOM_GAP_DP = 14f
 
         /** 搜索页入口（0.2.8 深链 `howtocooktv://search?q=...` 用）：[query] 非空则预填并直接搜索。 */
         fun intent(context: Context, query: String? = null): Intent =

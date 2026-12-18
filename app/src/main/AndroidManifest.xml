@@ -120,6 +120,14 @@
             android:screenOrientation="landscape"
             android:theme="@style/Theme.HowToCookTv" />
 
+        <!-- 0.4.0 厨房技巧阅读页（首页「今日小技巧」卡 / 详情「小技巧」链接） -->
+        <activity
+            android:name=".TipActivity"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:screenOrientation="landscape"
+            android:theme="@style/Theme.HowToCookTv" />
+
         <activity
             android:name=".SettingsActivity"
             android:exported="false"

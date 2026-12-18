@@ -10,7 +10,7 @@ import java.io.IOException
 
 /**
  * App 自更新（WP1.8–10，v0.3.0）——纯 Kotlin 逻辑层（无 Android 依赖，JVM 单测直接覆盖）：
- * - 清单地址固定 `https://github.com/yexingyu0319/howtocook-tv/releases/latest/download/update.json`
+ * - 清单地址固定 `https://github.com/earthpanda/programmer-cook-custom/releases/latest/download/update.json`
  *   （与菜单数据包固定 tag `menu-packs` 的 `pack-manifest.json` 分离）；可用 `-Phowtocook.updateManifestUrl=...` 覆盖 BuildConfig；
  * - 清单六字段：`schemaVersion=1` / `versionCode`(int) / `versionName`(string) / `apkUrl` / `size`(int 真值字节) / `sha256`(小写 64 hex)；
  * - `apkUrl` 必须属于本仓库 `releases/download/<tag>/<file>.apk`；`size` 5 MB–150 MB；`sha256` 小写 64 位；
@@ -20,8 +20,8 @@ import java.io.IOException
  * - 安装前校验：size / sha256 / 包名 / versionCode / minSdk / 签名证书（团队 key 07d651df…62fc7）。
  */
 object AppUpdateConfig {
-    const val REPO_OWNER = "yexingyu0319"
-    const val REPO_NAME = "howtocook-tv"
+    const val REPO_OWNER = "earthpanda"
+    const val REPO_NAME = "programmer-cook-custom"
     const val REPO_SLUG = "$REPO_OWNER/$REPO_NAME"
 
     /** `/releases/latest/download` 目录（App 更新清单走 latest，菜单数据包走固定 tag `menu-packs`，两者分离）。 */
@@ -165,7 +165,7 @@ object AppUpdateRules {
     }
 
     /**
-     * apkUrl 合法性：`https://github.com/yexingyu0319/howtocook-tv/releases/download/<tag>/<file>.apk`
+     * apkUrl 合法性：`https://github.com/earthpanda/programmer-cook-custom/releases/download/<tag>/<file>.apk`
      * （tag / 文件名仅 `A-Za-z0-9._-`，无 query / fragment / 空白 / 控制字符，禁止 `..`）。合法返回 null。
      */
     fun apkUrlProblem(url: String): String? {

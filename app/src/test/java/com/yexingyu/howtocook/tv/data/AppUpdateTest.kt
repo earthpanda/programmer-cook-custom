@@ -22,7 +22,7 @@ class AppUpdateTest {
 
     private val currentCode = 12
     private val validApkUrl =
-        "https://github.com/yexingyu0319/howtocook-tv/releases/download/v0.3.1/howtocooktv-0.3.1.apk"
+        "https://github.com/earthpanda/programmer-cook-custom/releases/download/v0.3.1/howtocooktv-0.3.1.apk"
     private val validSha = "0123456789abcdef".repeat(4)
     private val validSize = 34_234_303L
 
@@ -60,12 +60,12 @@ class AppUpdateTest {
     @Test
     fun configConstantsAndOverridableUrl() {
         assertEquals(
-            "https://github.com/yexingyu0319/howtocook-tv/releases/latest/download/update.json",
+            "https://github.com/earthpanda/programmer-cook-custom/releases/latest/download/update.json",
             AppUpdateConfig.DEFAULT_MANIFEST_URL,
         )
         assertTrue(AppUpdateConfig.DEFAULT_MANIFEST_URL.startsWith(AppUpdateConfig.RELEASE_LATEST_BASE + "/"))
         assertEquals(
-            "https://github.com/yexingyu0319/howtocook-tv/releases/download/",
+            "https://github.com/earthpanda/programmer-cook-custom/releases/download/",
             AppUpdateConfig.RELEASES_DOWNLOAD_PREFIX,
         )
         assertEquals("尚未发布应用更新清单（HTTP 404）", AppUpdateConfig.NOT_PUBLISHED_MESSAGE)
@@ -137,24 +137,24 @@ class AppUpdateTest {
     fun rejectsApkUrlOutsideThisRepository() {
         val badUrls = listOf(
             "",
-            "http://github.com/yexingyu0319/howtocook-tv/releases/download/v0.3.1/app.apk",
+            "http://github.com/earthpanda/programmer-cook-custom/releases/download/v0.3.1/app.apk",
             "https://github.com/other/howtocook-tv/releases/download/v0.3.1/app.apk",
             "https://github.com/yexingyu0319/other/releases/download/v0.3.1/app.apk",
-            "https://github.com/yexingyu0319/howtocook-tv/releases/download/v0.3.1/app.apk?x=1",
-            "https://github.com/yexingyu0319/howtocook-tv/releases/download/v0.3.1/app.apk#frag",
-            "https://github.com/yexingyu0319/howtocook-tv/releases/download/v0.3.1/app.zip",
-            "https://github.com/yexingyu0319/howtocook-tv/releases/download/v0.3.1/sub/app.apk",
-            "https://github.com/yexingyu0319/howtocook-tv/releases/download/v0.3.1/..apk",
-            "https://github.com/yexingyu0319/howtocook-tv/releases/download/v0.3.1/a..b.apk",
-            "https://github.com/yexingyu0319/howtocook-tv/releases/download//app.apk",
-            "https://example.com/yexingyu0319/howtocook-tv/releases/download/v0.3.1/app.apk",
+            "https://github.com/earthpanda/programmer-cook-custom/releases/download/v0.3.1/app.apk?x=1",
+            "https://github.com/earthpanda/programmer-cook-custom/releases/download/v0.3.1/app.apk#frag",
+            "https://github.com/earthpanda/programmer-cook-custom/releases/download/v0.3.1/app.zip",
+            "https://github.com/earthpanda/programmer-cook-custom/releases/download/v0.3.1/sub/app.apk",
+            "https://github.com/earthpanda/programmer-cook-custom/releases/download/v0.3.1/..apk",
+            "https://github.com/earthpanda/programmer-cook-custom/releases/download/v0.3.1/a..b.apk",
+            "https://github.com/earthpanda/programmer-cook-custom/releases/download//app.apk",
+            "https://example.com/earthpanda/programmer-cook-custom/releases/download/v0.3.1/app.apk",
         )
         for (bad in badUrls) {
             val outcome = AppUpdateRules.parseAndValidate(manifestJson(apkUrl = "\"$bad\""), currentCode)
             assertTrue("apkUrl=$bad 应拒绝：$outcome", outcome is AppUpdateCheckOutcome.Failed && outcome.reason.contains("apkUrl"))
         }
         // 合法：零填充 tag 与带点文件名可接受
-        assertNull(AppUpdateRules.apkUrlProblem("https://github.com/yexingyu0319/howtocook-tv/releases/download/v0.3.0/HowToCookTV_v0.3.0-release.apk"))
+        assertNull(AppUpdateRules.apkUrlProblem("https://github.com/earthpanda/programmer-cook-custom/releases/download/v0.3.0/HowToCookTV_v0.3.0-release.apk"))
         assertEquals("apkUrl 缺失", AppUpdateRules.apkUrlProblem(""))
     }
 
@@ -198,10 +198,10 @@ class AppUpdateTest {
         val manifestCandidates = AppUpdateMirrors.manifestCandidates(AppUpdateConfig.DEFAULT_MANIFEST_URL)
         assertEquals(
             listOf(
-                "https://github.com/yexingyu0319/howtocook-tv/releases/latest/download/update.json",
-                "https://gh-proxy.com/https://github.com/yexingyu0319/howtocook-tv/releases/latest/download/update.json",
-                "https://ghproxy.net/https://github.com/yexingyu0319/howtocook-tv/releases/latest/download/update.json",
-                "https://ghfast.top/https://github.com/yexingyu0319/howtocook-tv/releases/latest/download/update.json",
+                "https://github.com/earthpanda/programmer-cook-custom/releases/latest/download/update.json",
+                "https://gh-proxy.com/https://github.com/earthpanda/programmer-cook-custom/releases/latest/download/update.json",
+                "https://ghproxy.net/https://github.com/earthpanda/programmer-cook-custom/releases/latest/download/update.json",
+                "https://ghfast.top/https://github.com/earthpanda/programmer-cook-custom/releases/latest/download/update.json",
             ),
             manifestCandidates,
         )
@@ -545,7 +545,7 @@ class AppUpdateTest {
         assertTrue("build.gradle 需 -Phowtocook.updateManifestUrl 覆盖", gradle.contains("howtocook.updateManifestUrl"))
         assertTrue(
             "默认更新清单地址应为 releases/latest/download/update.json",
-            gradle.contains("https://github.com/yexingyu0319/howtocook-tv/releases/latest/download/update.json"),
+            gradle.contains("https://github.com/earthpanda/programmer-cook-custom/releases/latest/download/update.json"),
         )
 
         // 设置页：应用更新与菜单数据包更新两个入口都要有，且文案区分

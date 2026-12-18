@@ -20,7 +20,7 @@ val packManifestUrl: String = (project.findProperty("howtocook.packManifestUrl")
 val updateManifestUrl: String = (project.findProperty("howtocook.updateManifestUrl") as String?)
     ?.trim()
     ?.takeIf { it.isNotEmpty() }
-    ?: "https://github.com/yexingyu0319/howtocook-tv/releases/latest/download/update.json"
+    ?: "https://github.com/earthpanda/programmer-cook-custom/releases/latest/download/update.json"
 
 android {
     namespace = "com.yexingyu.howtocook.tv"
@@ -30,8 +30,8 @@ android {
         applicationId = "com.yexingyu.howtocook.tv"
         minSdk = 26
         targetSdk = 35
-        versionCode = 13
-        versionName = "0.3.1"
+        versionCode = 14
+        versionName = "0.4.0"
         buildConfigField("String", "PACK_MANIFEST_URL", "\"$packManifestUrl\"")
         buildConfigField("String", "APP_UPDATE_MANIFEST_URL", "\"$updateManifestUrl\"")
     }
@@ -109,7 +109,7 @@ data class SharedSigning(
 
 /**
  * 读取外置签名配置：环境变量 HOWTOCOOKTV_KEYSTORE_PROPERTIES → local.properties 的
- * releaseSigningProperties → 工程根 keystore.properties → 本机固定路径 02-keys。
+ * releaseSigningProperties → 工程根 keystore.properties。
  * storeFile 相对 properties 所在目录解析。
  */
 fun sharedSigning(): SharedSigning {
@@ -121,7 +121,6 @@ fun sharedSigning(): SharedSigning {
         System.getenv("HOWTOCOOKTV_KEYSTORE_PROPERTIES")?.let { rootProject.file(it) },
         localProperties.getProperty("releaseSigningProperties")?.let { rootProject.file(it) },
         rootProject.file("keystore.properties"),
-        File("C:/ks02/github-apk-sources/02-keys/keystore.properties"),
     )
     val source = candidates.firstOrNull { it.isFile }
         ?: error(

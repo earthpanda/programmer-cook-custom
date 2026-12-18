@@ -94,12 +94,13 @@ class UiComplianceTest {
             assertTrue("$name 应使用 TvActivity.CONTENT_BOTTOM_MARGIN_DP", text.contains("TvActivity.CONTENT_BOTTOM_MARGIN_DP"))
             assertTrue("$name 应使用 TvActivity.SAFE_TOP_DP", text.contains("TvActivity.SAFE_TOP_DP"))
         }
-        // 首页顶栏：顶部安全留白 = SAFE_TOP_DP（27）+ 栏高 31 = 58；右内边距用 SAFE_SIDE_DP；左栏 84 / 内缩 36
+        // 首页顶栏：顶部安全留白 = SAFE_TOP_DP（27）+ 栏高 28 = 55；右内边距用 SAFE_SIDE_DP；左栏 84 / 内缩 36
         val main = src("MainActivity.kt")
         assertTrue(main.contains("TOPBAR_PADDING_TOP_DP = TvActivity.SAFE_TOP_DP"))
-        assertTrue(main.contains("TOPBAR_HEIGHT_DP = TOPBAR_PADDING_TOP_DP + 31f"))
+        assertTrue(main.contains("TOPBAR_HEIGHT_DP = TOPBAR_PADDING_TOP_DP + 28f"))
         assertTrue(main.contains("setDesignPadding(24f, 0f, TvActivity.SAFE_SIDE_DP, 0f)"))
-        assertTrue(main.contains("dp(84f)"))
+        assertTrue(main.contains("RAIL_WIDTH_DP = 84f"))
+        assertTrue(main.contains("dp(RAIL_WIDTH_DP)"))
         assertTrue(main.contains("setDesignPadding(36f, 11f, 0f, 9f)"))
         // 分类页：侧栏 157 宽 / 内缩 36；主区顶 27 右 48 左 12
         val catalog = src("CatalogActivity.kt")
@@ -152,16 +153,113 @@ class UiComplianceTest {
         assertFalse("SearchActivity 不应再有 chipsHolder", search.contains("chipsHolder"))
         assertTrue("键盘容器水平居中（每行以屏幕中心线为轴）", search.contains("gravity = Gravity.CENTER_HORIZONTAL"))
         assertTrue("键盘几何走 QwertyLayout", search.contains("QwertyLayout.keyWidthDp(key, rowIndex)"))
-        assertTrue("无命中时候选行留空（不重复）", search.contains("if (currentHits.isEmpty()) return \"\""))
+        // v0.4.0：顶部「候选：……」摘要行已整体删除（与结果列表重复、又挤占结果区高度）；命中数仍保留在顶栏右侧
+        assertFalse("SearchActivity 不应再有顶部候选摘要行", search.contains("候选："))
+        assertFalse("SearchActivity 不应再有 candidateText", search.contains("candidateText"))
+        assertFalse("SearchActivity 不应再有 buildCandidateLine", search.contains("buildCandidateLine"))
+        assertTrue("顶栏右侧保留「命中 N 道」", search.contains("\"命中 \${currentHits.size} 道\""))
+        assertTrue("结果行继续标注命中方式（首字母 / 全拼 / 精确 等）", search.contains("SearchQueries.matchLabel(hit)"))
+    }
+
+    /**
+     * v0.4.0：搜索页「结果 / 候选与键盘重合」修复护栏（源码级，不渲染界面）：
+     * - 结果区（resultsScroll）**仅本页**严格裁剪：clipChildren=true + clipToPadding=true（全局 FocusableScrollView 默认 false 不动）；
+     * - 结果区底部留 12–16 设计 dp（RESULT_BOTTOM_GAP_DP = 14），最后一条结果停在键盘上方不贴分隔线；
+     * - 键盘区包在贴底的停靠区里：通栏不透明底色（bg_sunken）+ 顶部细分隔线 → 视觉彻底分层；
+     * - 纵向三段：顶栏固定 → resultsScroll weight=1 → 键盘停靠区 wrap_content；不再有「候选：」摘要行。
+     */
+    @Test
+    fun searchResultAreaClipIsolatedFromKeyboard() {
+        val search = src("SearchActivity.kt")
+        // 结果区严格裁剪（本页单独设置）
+        assertTrue("resultsScroll 必须 clipChildren = true", search.contains("clipChildren = true"))
+        assertTrue("resultsScroll 必须 clipToPadding = true", search.contains("clipToPadding = true"))
+        assertTrue(
+            "裁剪设置必须在 resultsScroll 的 apply 块内（仅本页生效）",
+            Regex("resultsScroll = FocusableScrollView\\(this\\)\\.apply \\{[^}]*clipChildren = true", RegexOption.DOT_MATCHES_ALL)
+                .containsMatchIn(search),
+        )
+        // 底部留白 12–16 设计 dp
+        assertTrue("RESULT_BOTTOM_GAP_DP 常量应为 14f", search.contains("const val RESULT_BOTTOM_GAP_DP = 14f"))
+        val gap = Regex("const val RESULT_BOTTOM_GAP_DP = ([0-9.]+)f").find(search)?.groupValues?.get(1)?.toFloatOrNull()
+        assertTrue("结果区底部留白应在 12–16 设计 dp 之间，实际=$gap", gap != null && gap >= 12f && gap <= 16f)
+        assertTrue("结果区底部内边距使用 RESULT_BOTTOM_GAP_DP", search.contains("setDesignPadding(2f, 0f, 2f, RESULT_BOTTOM_GAP_DP)"))
+        // 键盘停靠区：不透明底色 + 顶部细分隔线
+        assertTrue("键盘停靠区不透明底色 bg_sunken", search.contains("setBackgroundColor(color(R.color.bg_sunken))"))
+        assertTrue("分隔线用 outline 细线", search.contains("View(this).apply { setBackgroundColor(color(R.color.outline)) }"))
+        assertTrue("键盘面板包在停靠区里", search.contains("keyboardDock.addView(") && search.contains("keyboardPanel"))
+        // 纵向三段：结果区 weight=1、键盘停靠区 wrap_content 贴底
+        assertTrue("结果区 weight=1 撑满上方", search.contains("linearParams(\n                height = 0,") || search.contains("apply { weight = 1f }"))
+        // 全局 FocusableScrollView 不得被子页改动（默认 clipChildren=false / clipToPadding=false 保持）
+        val scroll = File(File(kotlinRoot, "com/yexingyu/howtocook/tv/ui"), "FocusableScrollView.kt").readText(Charsets.UTF_8)
+        assertTrue("FocusableScrollView 全局默认仍为 clipToPadding = false", scroll.contains("clipToPadding = false"))
+        assertTrue("FocusableScrollView 全局默认仍为 clipChildren = false", scroll.contains("clipChildren = false"))
+    }
+
+    /**
+     * 0.4.0（B1）首页按 01-home 落地：三段结构 + 一桌菜 / 今晚菜单 + 今日小技巧 + 按场景找 6 场景 + 新 token。
+     * （源码级护栏，不渲染界面）
+     */
+    @Test
+    fun homeFollowsV040Design() {
+        val main = src("MainActivity.kt")
+        val home = src("ui/HomeContent.kt")
+        // 顶栏：本机时间 + 问候（HH:mm · 早饭/午饭/晚饭/夜宵时间）
+        assertTrue("顶栏时间问候走 HomeContent.clockLine", main.contains("HomeContent.clockLine("))
+        assertTrue(home.contains("GREETING_BREAKFAST") && home.contains("GREETING_LUNCH"))
+        assertTrue(home.contains("GREETING_DINNER") && home.contains("GREETING_NIGHT"))
+        // 第一行：Hero + 一桌菜（TableComboPicker.pick 排除当前 Hero）/ 今晚菜单联动（UserStore.tonightMenuUids）
+        assertTrue("一桌菜走 TableComboPicker.pick", main.contains("TableComboPicker.pick("))
+        assertTrue("自动搭配排除当前 Hero", main.contains("excludeUid = currentHero?.uid"))
+        assertTrue("今晚菜单联动 UserStore.tonightMenuUids", main.contains("store.tonightMenuUids()"))
+        assertTrue("今晚菜单标题 / 副标题走 HomeContent", main.contains("HomeContent.tableTitle(") && main.contains("HomeContent.tableSubtitle("))
+        assertTrue("今晚菜单超过 3 道显示「还有 N 道」", home.contains("还有 \$extra 道") && main.contains("HomeContent.tonightFoot("))
+        assertTrue("换一桌只在自动搭配模式出现", main.contains("HomeContent.TABLE_REPLACE_LABEL") && main.contains("HomeContent.TONIGHT_CLEAR_LABEL"))
+        // 第二行：继续做饭（最多 3 张、无进度整行隐藏）+ 今日小技巧（TipOfDay.pickToday → TipActivity）
+        assertTrue("今日小技巧走 TipOfDay.pickToday", main.contains("TipOfDay.pickToday(repo.tips())"))
+        assertTrue("小技巧卡点击进 TipActivity", main.contains("TipActivity.intent(this, tip.id)"))
+        assertTrue("继续做饭取最近 3 条", main.contains("MAX_CONTINUE_CARDS = 3") && main.contains(".take(MAX_CONTINUE_CARDS)"))
+        assertTrue("无进度时左侧隐藏不空占位", main.contains("progress.isNotEmpty()"))
+        // 第三行：按场景找 6 场景（30 分钟内 / 新手友好 / 空气炸锅 / 早餐 / 汤与粥 / 一桌菜）
+        assertTrue("场景卡走 HomeContent.scenes()", main.contains("HomeContent.scenes()"))
+        for (token in listOf("30 分钟内", "新手友好", "空气炸锅", "早餐", "汤与粥", "一桌菜")) {
+            assertTrue("场景卡应有「$token」", home.contains("\"$token\""))
+        }
+        assertTrue("空气炸锅 → RecipeFilter.AIR_FRYER", home.contains("RecipeFilter.AIR_FRYER"))
+        assertTrue("30 分钟内 → RecipeFilter.WITHIN_30", home.contains("RecipeFilter.WITHIN_30"))
+        assertTrue("新手友好 → RecipeFilter.BEGINNER", home.contains("RecipeFilter.BEGINNER"))
+        assertTrue("早餐 → 分类 breakfast", home.contains("categoryKey = \"breakfast\""))
+        assertTrue("汤与粥 → 分类 soup", home.contains("categoryKey = \"soup\""))
+        assertTrue("一桌菜 → 搭配弹层（不新增频道）", main.contains("HomeTableDialog(") && main.contains("opensTableDialog -> showTableDialog()"))
+        // 旧的 0.3.x 行式首页已按 01-home 替换（收藏 / 省时菜 不再占首页行）
+        assertFalse("首页不再有「省时菜」行", main.contains("省时菜"))
+        assertFalse("首页不再有空态引导卡 guideCard", main.contains("guideCard"))
+        // 焦点链护栏：Hero → 一桌菜 → 继续做饭 → 小技巧 → 场景卡
+        assertTrue("继续做饭 ↑ → 一桌菜", main.contains("card.nextFocusUpId = tableItemViews.getOrNull(index)?.id"))
+        assertTrue("场景卡 ↑ → 继续做饭 / 小技巧", main.contains("card.nextFocusUpId = continueViews.getOrNull(index)?.id ?: tip?.id"))
+        // 视觉 token（方案 §1）：bg #14100D / 卡 #1F1813 / 焦点环 #FFB37A / 无橙色填充按钮
+        val colors = File(resRoot, "values/colors.xml").readText(Charsets.UTF_8)
+        assertTrue(colors.contains("<color name=\"bg\">#14100D</color>"))
+        assertTrue(colors.contains("<color name=\"surface\">#1F1813</color>"))
+        assertTrue(colors.contains("<color name=\"ring\">#FFB37A</color>"))
+        // 新页面 TipActivity 已注册（只读技巧阅读页，无上下篇）
+        val manifest = File(appMain, "AndroidManifest.xml").readText(Charsets.UTF_8)
+        assertTrue("Manifest 应注册 TipActivity", manifest.contains("android:name=\".TipActivity\""))
+        val tip = src("TipActivity.kt")
+        assertTrue("TipActivity 走 TipFormatter 清洗正文", tip.contains("TipFormatter.lines(tip)"))
+        assertTrue("TipActivity 正文可滚动，字号 ≥ 12 设计 sp（= 24px @主盒）", tip.contains("FocusableScrollView") && tip.contains("13f"))
+        // 分类页场景落点：CatalogActivity 支持初始筛选 extra（AIR_FRYER 第 6 chip 不挤爆）
+        val catalog = src("CatalogActivity.kt")
+        assertTrue(catalog.contains("EXTRA_FILTER") && catalog.contains("RecipeFilter.fromKey(reqFilter)"))
+        assertTrue(catalog.contains("fun intent(context: Context, categoryKey: String? = null, filter: RecipeFilter? = null)"))
     }
 
     @Test
     fun emptyStatesCopyAndCardMetaCleanup() {
         val main = src("MainActivity.kt")
-        assertTrue(main.contains("暂无 15 分钟内的菜 · 可在分类页按时间筛选"))
-        assertTrue(main.contains("bindEmptyHero()"))
-        assertTrue(main.contains("暂无菜谱"))
-        assertFalse(main.contains("\"约 \${quick.size} 道 ›\""))
+        assertTrue("空数据包 Hero 兜底保留", main.contains("bindEmptyHero()") && main.contains("暂无菜谱"))
+        assertTrue("一桌菜空态文案走 HomeContent", src("ui/HomeContent.kt").contains("暂无搭配 · 先在分类页挑几道菜"))
+        assertTrue("小技巧缺省文案", main.contains("暂无小技巧"))
         val detail = src("DetailActivity.kt")
         assertTrue(detail.contains("找不到这道菜谱 · 按 BACK 返回"))
         val cook = src("CookActivity.kt")
@@ -219,10 +317,10 @@ class UiComplianceTest {
         assertTrue(src("logic/PanelSnapshot.kt").contains("\"全部菜谱\""))
         assertTrue(src("logic/PanelSnapshot.kt").contains("\"catalog\""))
         assertFalse(src("logic/PanelSnapshot.kt").contains("按食材"))
-        // 版本：v0.3.1 / vc13（v0.3.0 已发布 → 搜索页整改升版 v0.3.1）
+        // 版本：v0.4.0 / vc14（正式发布）
         val gradle = File(appMain.parentFile?.parentFile, "build.gradle.kts").readText(Charsets.UTF_8)
-        assertTrue(gradle.contains("versionCode = 13"))
-        assertTrue(gradle.contains("versionName = \"0.3.1\""))
+        assertTrue(gradle.contains("versionCode = 14"))
+        assertTrue(gradle.contains("versionName = \"0.4.0\""))
     }
 
     private fun appMainDir(): File {

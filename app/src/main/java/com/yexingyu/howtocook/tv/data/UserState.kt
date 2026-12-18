@@ -15,6 +15,11 @@ data class UserState(
     val favorites: List<FavoriteEntry> = emptyList(),
     val recents: List<RecentEntry> = emptyList(),
     val settings: UserSettings = UserSettings(),
+    /**
+     * 0.4.0「今晚菜单」：用户加进来的菜谱全局键（uid）列表，顺序 = 加入顺序，不含重复。
+     * 旧状态文件没有该字段时默认空列表（[UserStore] 解码即兼容，不影响 favorites / recents / 做饭进度）。
+     */
+    val tonightMenu: List<String> = emptyList(),
 )
 
 @Serializable
@@ -56,4 +61,6 @@ data class RecentEntry(
 @Serializable
 data class UserSettings(
     val keepScreenOn: Boolean = true,
+    /** 0.4.0 做法语音播报开关（默认关；顶部 pill 读写，见 [UserStore.speakEnabled]）。 */
+    val speakEnabled: Boolean = false,
 )

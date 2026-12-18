@@ -9,6 +9,8 @@ enum class RecipeFilter(val key: String, val label: String) {
     DIFFICULTY_LE_2("easy", "难度 ≤2"),
     WITHIN_15("within15", "15 分钟内"),
     BEGINNER("beginner", "新手友好"),
+    /** 0.4.0：厨具 / 原料 / 步骤 / 检索文本里提到「空气炸锅」的菜谱（数据现状 10 道）。 */
+    AIR_FRYER("airfryer", "空气炸锅"),
     ;
 
     fun matches(recipe: Recipe): Boolean = when (this) {
@@ -17,6 +19,7 @@ enum class RecipeFilter(val key: String, val label: String) {
         DIFFICULTY_LE_2 -> recipe.difficulty in 1..2
         WITHIN_15 -> recipe.estimatedMinutes?.let { it <= 15 } == true
         BEGINNER -> recipe.tags.any { it == TAG_BEGINNER }
+        AIR_FRYER -> RecipeFilters.mentionsAirFryer(recipe)
     }
 
     companion object {
@@ -27,11 +30,29 @@ enum class RecipeFilter(val key: String, val label: String) {
 }
 
 object RecipeFilters {
+    /** 「空气炸锅」筛选关键字（与导出数据的用词一致）。 */
+    const val AIR_FRYER_KEYWORD = "空气炸锅"
+
     fun apply(recipes: List<Recipe>, filter: RecipeFilter): List<Recipe> =
         if (filter == RecipeFilter.ALL) recipes else recipes.filter { filter.matches(it) }
 
     fun count(recipes: List<Recipe>, filter: RecipeFilter): Int =
         if (filter == RecipeFilter.ALL) recipes.size else recipes.count { filter.matches(it) }
+
+    /**
+     * 是否提到「空气炸锅」：tools / 原料（含 raw、normalized、分组 items）/ 步骤正文 / searchText 任一命中即算。
+     * 任一列表为空、recipe 没有任何字段时安全返回 false（不会因为 steps / cover 缺失炸掉）。
+     */
+    fun mentionsAirFryer(recipe: Recipe, keyword: String = AIR_FRYER_KEYWORD): Boolean {
+        if (keyword.isBlank()) return false
+        if (recipe.tools.any { it.contains(keyword) }) return true
+        if (recipe.ingredientsRaw.any { it.contains(keyword) }) return true
+        if (recipe.ingredientsNormalized.any { it.contains(keyword) }) return true
+        if (recipe.ingredients.any { group -> group.items.any { it.contains(keyword) } }) return true
+        if (recipe.steps.flat.any { it.text.contains(keyword) }) return true
+        if (recipe.steps.sections.any { section -> section.steps.any { it.text.contains(keyword) } }) return true
+        return recipe.searchText.contains(keyword)
+    }
 
     /**
      * 标准卡片副信息（全应用统一，卡片 / 搜索行 / 收藏 / 首页行 共用）：

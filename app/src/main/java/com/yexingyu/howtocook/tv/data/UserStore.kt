@@ -55,7 +55,9 @@ class AtomicFileBackend(private val file: File) : StorageBackend {
  * - 做饭进度挂在对应的最近观看条目上（`stepIndex / stepTotal / percent`），
  *   做完或放弃时调用 [clearProgress]（条目仍留在最近观看里）；
  * - 兼容 0.2.0 之前的旧状态文件（只有 `recipeId` 字段）：读取时自动迁移成
- *   `howtocook:<recipeId>`，下次落盘不再写旧字段。
+ *   `howtocook:<recipeId>`，下次落盘不再写旧字段；
+ * - 0.4.0 起同一个 [UserState] 还存「今晚菜单」[tonightMenuUids]（uid 列表，加入顺序）
+ *   与语音播报开关 [speakEnabled]（默认关）；旧 JSON 缺这两个字段时按默认值解码，不丢既有数据。
  */
 class UserStore(
     private val backend: StorageBackend,
@@ -71,8 +73,9 @@ class UserStore(
             ?: UserState()
     }
 
-    /** 旧字段 recipeId → uid（仅对 uid 为空的旧条目做一次性迁移）。 */
+    /** 旧字段 recipeId → uid（仅对 uid 为空的旧条目做一次性迁移）；今晚菜单去空白 / 去重（保序）。 */
     private fun normalize(loaded: UserState): UserState = loaded.copy(
+        tonightMenu = normalizeUids(loaded.tonightMenu),
         favorites = loaded.favorites.map { entry ->
             if (entry.uid.isBlank() && entry.recipeId.isNotBlank()) {
                 FavoriteEntry(uid = SourceIds.uidOf(SourceIds.DEFAULT, entry.recipeId), addedAt = entry.addedAt)
@@ -94,6 +97,9 @@ class UserStore(
             }
         },
     )
+
+    private fun normalizeUids(uids: List<String>): List<String> =
+        uids.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
 
     private fun persist() {
         runCatching { backend.write(HowToCookJson.encodeToString(UserState.serializer(), state)) }
@@ -214,6 +220,63 @@ class UserStore(
     fun setKeepScreenOn(enabled: Boolean) {
         if (state.settings.keepScreenOn == enabled) return
         state = state.copy(settings = state.settings.copy(keepScreenOn = enabled))
+        persist()
+    }
+
+    // ---- 0.4.0 今晚菜单（uid 列表，顺序 = 加入顺序，无重复）----
+
+    /** 当前「今晚菜单」的菜谱 uid 列表（加入顺序）。 */
+    @Synchronized
+    fun tonightMenuUids(): List<String> = state.tonightMenu
+
+    @Synchronized
+    fun isInTonightMenu(uid: String): Boolean = state.tonightMenu.any { it == uid }
+
+    @Synchronized
+    fun tonightMenuCount(): Int = state.tonightMenu.size
+
+    /** 切换「今晚菜单」成员，返回切换后的结果（true = 已在今晚菜单里）。空白 uid 忽略，返回 false。 */
+    @Synchronized
+    fun toggleTonightMenu(uid: String): Boolean {
+        val key = uid.trim()
+        if (key.isEmpty()) return false
+        return if (isInTonightMenu(key)) {
+            state = state.copy(tonightMenu = state.tonightMenu.filterNot { it == key })
+            persist()
+            false
+        } else {
+            state = state.copy(tonightMenu = state.tonightMenu + key)
+            persist()
+            true
+        }
+    }
+
+    /** 一次性替换整份今晚菜单（去空白 / 去重 / 保序），供「一桌菜」整套加入使用。 */
+    @Synchronized
+    fun setTonightMenu(uids: List<String>) {
+        val next = normalizeUids(uids)
+        if (next == state.tonightMenu) return
+        state = state.copy(tonightMenu = next)
+        persist()
+    }
+
+    /** 清空今晚菜单（空列表时不落盘）。 */
+    @Synchronized
+    fun clearTonightMenu() {
+        if (state.tonightMenu.isEmpty()) return
+        state = state.copy(tonightMenu = emptyList())
+        persist()
+    }
+
+    // ---- 0.4.0 做法语音播报开关（默认关）----
+
+    @Synchronized
+    fun speakEnabled(): Boolean = state.settings.speakEnabled
+
+    @Synchronized
+    fun setSpeakEnabled(enabled: Boolean) {
+        if (state.settings.speakEnabled == enabled) return
+        state = state.copy(settings = state.settings.copy(speakEnabled = enabled))
         persist()
     }
 

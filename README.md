@@ -615,7 +615,7 @@ gradlew.bat --no-daemon --console=plain --offline -Pkotlin.incremental=false ^
 > 日志重定向建议用 `cmd /c "... > log 2>&1"`：PowerShell 的 `*>` 写 UTF-16LE 且会按控制台宽度折行，读编译错误时会断行。
 
 产物：`app/build/outputs/apk/debug/app-debug.apk`、`app/build/outputs/apk/release/app-release.apk`。
-本轮归档（**v0.3.1 搜索页整改**：删键盘行尾热门词 + 阶梯对称居中）：`C:\ks02\github-apk-sources\02-apks\HowToCookTV_v0.3.1-release.apk`（versionCode 13 / 0.3.1，**34,790,336 B**，SHA-256 `eaf5b1b58156898ab904a374313537d667ff45f3faa45f64366d560c0102749e`）与 `HowToCookTV_v0.3.1-debug.apk`（**36,234,101 B**，SHA-256 `0b00f7c79033e51861fe1d11950467c6183e5a5c41545b4151366b397701701c`）；v0.3.0（`HowToCookTV_v0.3.0-release.apk`，34,790,457 B，SHA-256 `aa536be7…57c7`；W2 清洗 + 分段编号 + 来源许可 + 估算标注 + GHCP 快照 P0 + App 自更新 + 封面成品图替换 41 道；`HowToCookTV_v0.3.0-debug.apk` 36,911,153 B / `001f34b2…cf33f`）；v0.2.9（`HowToCookTV_v0.2.9-debug.apk`，35,753,111 B，SHA-256 `88ebed19…e38e`；W4 UI 整改）、v0.2.8（35,755,080 B，SHA-256 `5fd95830…a2a73`；GHCP 面板 + 深链）、v0.2.7（**35,579,189 B**，SHA-256 `eec94492…53da4`）、v0.2.6（35,569,303 B，`0c9e91fe…1fecab`）、v0.2.5（35,562,944 B，`be59acd2…c306f`）、v0.2.4（35,681,736 B，`56e0e1a2…5ab92`）与 v0.2.3 / v0.2.2 / v0.2.1 / v0.2.0 保留作对照。
+本轮归档（**v0.3.1 搜索页整改**：删键盘行尾热门词 + 阶梯对称居中）：`02-apks/HowToCookTV_v0.3.1-release.apk`（versionCode 13 / 0.3.1，**34,790,336 B**，SHA-256 `eaf5b1b58156898ab904a374313537d667ff45f3faa45f64366d560c0102749e`）与 `HowToCookTV_v0.3.1-debug.apk`（**36,234,101 B**，SHA-256 `0b00f7c79033e51861fe1d11950467c6183e5a5c41545b4151366b397701701c`）；v0.3.0（`HowToCookTV_v0.3.0-release.apk`，34,790,457 B，SHA-256 `aa536be7…57c7`；W2 清洗 + 分段编号 + 来源许可 + 估算标注 + GHCP 快照 P0 + App 自更新 + 封面成品图替换 41 道；`HowToCookTV_v0.3.0-debug.apk` 36,911,153 B / `001f34b2…cf33f`）；v0.2.9（`HowToCookTV_v0.2.9-debug.apk`，35,753,111 B，SHA-256 `88ebed19…e38e`；W4 UI 整改）、v0.2.8（35,755,080 B，SHA-256 `5fd95830…a2a73`；GHCP 面板 + 深链）、v0.2.7（**35,579,189 B**，SHA-256 `eec94492…53da4`）、v0.2.6（35,569,303 B，`0c9e91fe…1fecab`）、v0.2.5（35,562,944 B，`be59acd2…c306f`）、v0.2.4（35,681,736 B，`56e0e1a2…5ab92`）与 v0.2.3 / v0.2.2 / v0.2.1 / v0.2.0 保留作对照。
 
 ## 签名
 
@@ -692,3 +692,29 @@ token、安全边距、字号、焦点态取自 `seed/ia-docs/tv-design-rules.md
 - 0.3.0 封面：41 道成品图替换封面许可均为 `unknown (web)`（来源网页公开图片、未标注明确许可，仅作菜品示意图；sourcePageUrl/imageUrl/site/note 已记录，逐图见 `attribution.json`）；如需可商用素材需另行替换；主封面许可统计随之为 Unlicense 148 / CC BY-SA 88 / CC BY 48 / CC0 23 / 公有领域 4 / 网页来源未标注 63。
 - 0.3.1 搜索页：键盘「阶梯对称式」居中置底（含功能行）与删行尾热门词已通过纯函数几何 + 源码护栏单测验证，但**未上机**（按约定不操作盒子）：首行/末行/最左/最右焦点环与 1.05× 放大实际观感、上下两区比例待主盒复验；`update.json` 与 Release 由协调者发布（v0.3.1 的 size/sha256 用 `02-apks\HowToCookTV_v0.3.1-release.apk` 真值）。
 - 详见 `PROGRESS.md`「v0.3.0 合入 W2 清洗/护栏/许可」「0.2.9 W4 UI 整改」「0.2.8 GHCP 面板 + 深链」「0.2.7 搜索页改版」「0.2.7 补充：检查更新 404/超时修复」「0.2.6 小修复包」与「0.2.5 菜单数据包更新链路」。
+
+## 0.4.0-dev（四模块开发包）· 搜索页「结果与键盘重合」修复
+
+> 只改 UI 侧：`SearchActivity.kt` + `ui/UiComplianceTest.kt` + `app/build.gradle.kts` 版本号（versionCode **14** / versionName **0.4.0-dev**）+ 文档；不动 `data/`、`logic/` 与 GenTV 面板 / 深链文件。不做 QA / gatekeeper / 双盒，debug APK 交操作者手测。
+
+- **根因**：`FocusableScrollView` 全局默认 `clipChildren=false`（详情 / 做饭页需要它让焦点放大不被裁），搜索页 `resultsScroll` 又 `clipToPadding=false` → 结果超过一屏时画到自身 bounds 之外压到键盘上；顶部「候选：……」摘要行还与结果列表重复。
+- **修法**：`resultsScroll` **仅本页** `clipChildren = true` + `clipToPadding = true`（全局默认不改），底部内边距 `RESULT_BOTTOM_GAP_DP = 14` 设计 dp → 最后一条结果停在键盘上方；键盘改「停靠区」= 通栏不透明底 `bg_sunken` + 顶部 1 设计 dp `outline` 细分隔线 + `keyboardPanel`（只含按键）；纵向三段 = 顶栏固定 → 结果 / 热门区 `weight=1` → 键盘停靠区 `wrap_content`；删除顶部候选摘要行，右上角保留「命中 N 道」，结果行仍标「首字母 / 全拼 / 精确」等。
+- **保留 0.3.1**：热门搜索只在未输入时上半屏出现一次、键盘无 tail chips、26 键 10/9/7 阶梯居中置底、功能行居中、无 T9 / 无常用食材、焦点链路（键盘↑→结果 / 热门、结果↓→键盘、BACK 结果→键盘→退出）与删除 / 清空 / 空格不变。
+- **单测 / 构建**：离线 `:app:testDebugUnitTest` **215 条全绿**、`:app:assembleDebug` 通过（新增护栏 `UiComplianceTest.searchResultAreaClipIsolatedFromKeyboard`）。
+- **交付 APK**：`02-apks/HowToCookTV_v0.4.0-dev-debug.apk`，**36,320,435 B**，SHA-256 `6341da6794f24d3b888f5aa40a2ecc4a1af267dca0f977c7a9bb82f7c3bc26a9`（vc14 / 0.4.0-dev；v0.3.x 归档未动）。
+
+## 0.4.0-dev（B1）· 首页按 01-home 落地
+
+> UI 侧独占：`MainActivity.kt`、新 `TipActivity.kt`、`ui/**`（`HomeContent` / `TipFormatter` / `HomeTableDialog` / `TvSurfaces` / `TvProgressBar` / `RecipeCoverView` 可选圆角）、`res/values/colors.xml`、`AndroidManifest.xml`、`CatalogActivity` 入口参数（初始筛选）；不动 `data/`、`logic/` 与 GenTV 面板 / 深链，不改 374 菜单 / 封面，不 git、不操作盒子。
+
+- **先重打含逻辑层的 dev 包（步骤 0）**：离线单测 222 全绿 + `assembleDebug` 通过，覆盖归档 36,467,099 B / SHA-256 `57570e13faedfdf790569d36c9762a9bfd6a49eb2e4238ebb08f480f1be137c0`（含 Worker A 的 tonightMenu / TableComboPicker / TipOfDay / AIR_FRYER / CookSpeech / PanelLeadPicker）；随后被 B1 的包覆盖。
+- **顶栏（固定）**：`HowToCook TV` + `HH:mm · 早饭/午饭/晚饭/夜宵时间` + 搜索入口「搜索菜名 / 首字母」+ `● 离线 · 374 道`。
+- **左侧栏**：推荐（active，1.5 设计 dp 暖橙指示条）/ 分类 / 收藏 / 最近 / 搜索 + 底部设置（沿用图标 + 标签样式）。
+- **第一行**：Hero「今晚吃什么」（`TonightPicker` + `RecipeMeta.metaLine` + 2 行简介 + `▶ 开始做饭` / `换一道` + 199×142 成品图）＋「一桌菜」卡（`TableComboPicker.pick(excludeUid=当前 Hero, previous=上次)`，3 张封面 + 菜名 + `荤 · 40 分钟` + `换一桌`）；`store.tonightMenuUids()` 非空 → 标题 `今晚菜单 · 我选的菜`、最多 3 道 + `还有 N 道` + `清空`（确认弹窗）；每道菜进详情。
+- **第二行**：「继续做饭」最近 3 条进度卡（封面 + `步骤 x / y · p%` + 细进度条，点击恢复做饭；无进度整行隐藏）＋「今日小技巧」卡（`TipOfDay.pickToday`：`今日小技巧 · N 分钟` + 标题 / 摘要 2 行 + `查看技巧 ›` → 新 `TipActivity`：返回 + 标题 + `TipFormatter` 清洗后正文可滚、字号 ≥24px、只读、无上下篇）。
+- **第三行「按场景找」6 场景**：30 分钟内 → Catalog `WITHIN_30`；新手友好 → `BEGINNER`；空气炸锅 → `AIR_FRYER`（分类页第 6 chip 自动出现，不挤爆）；早餐 → 分类 `breakfast`；汤与粥 → 分类 `soup`；一桌菜 → `HomeTableDialog` 弹层（当前搭配 / 今晚菜单 + 换一桌 / 清空 / 关闭，复用 `TableComboPicker`，不新增频道）。
+- **视觉 token（方案 §1）**：`bg #14100D` / `surface #1F1813` / `surface_focus #30231B` / 文字 `#FFF3E6`·`#C9B6A4`·`#9A8979` / 焦点环 `#FFB37A`（1.5 设计 dp = 3px）/ 任何未聚焦按钮不橙底；`ui/TvSurfaces` 卡片玻璃渐变 + 轻暖光；每屏唯一焦点环，无内部设计标签。
+- **焦点链**：顶栏搜索 ↔ Hero → 一桌菜（换一桌/清空 + 3 道菜）→ 继续做饭 → 今日小技巧 → 场景卡；每行最左 ← 回左栏对应项；末行 ↓ 停住；`wireFocus()` 每次渲染后重接；返回首页按 tag 恢复焦点。
+- **单测 / 构建**：新增 `HomeContentTest` 10 条 + `UiComplianceTest.homeFollowsV040Design`；离线 `:app:testDebugUnitTest --rerun` **233 条全绿**、`:app:assembleDebug` 通过。
+- **交付 APK**：`02-apks/HowToCookTV_v0.4.0-dev-debug.apk`（覆盖步骤 0 包），**36,671,188 B**，SHA-256 `285894bd5406bd6860af10145d88ec0e8a0f1bf63028f8ec890c57daeb93d30e`（vc14 / 0.4.0-dev；Manifest 注册 `TipActivity`）。
+- **后续**：详情页（加入今晚菜单 / 来源与许可 / 小技巧）与做饭模式（TTS / 计时环）留 B2 / B3；首页不显示收藏 / 省时菜行（按 01-home）。

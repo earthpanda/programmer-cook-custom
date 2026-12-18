@@ -233,7 +233,7 @@ gradlew.bat --no-daemon --console=plain --offline -Pkotlin.incremental=false ^
 
 ### 4. APK 事实核对与归档
 
-- 归档：`C:\ks02\github-apk-sources\02-apks\HowToCookTV_v0.2.0-debug.apk`
+- 归档：`02-apks/HowToCookTV_v0.2.0-debug.apk`
 - 字节数：**18,982,257 B**（2a 为 18,656,937 B；第一次 2b 包 18,922,669 B；本轮补多源/数据包预留后重打并覆盖归档，版本仍 0.2.0 / versionCode 2）
 - SHA-256：`831ac5cfd16716c0295a745645117ed7a22abce316f6f91952d65adf7ca83fd6`
 - APK 内 `assets/data/` 现在 5 个 JSON：recipes / search-index / placeholder / tips + `menu-pack.json`（964 B）
@@ -417,7 +417,7 @@ TonightPickerTest        tests=4   failures=0
 
 ### 3. APK 归档（0.2.1 / versionCode 3）
 
-- 归档：`C:\ks02\github-apk-sources\02-apks\HowToCookTV_v0.2.1-debug.apk`
+- 归档：`02-apks/HowToCookTV_v0.2.1-debug.apk`
 - 字节数：**18,859,468 B**
 - SHA-256：`d6a63b7a98b5f2c261c77010cff3eada388ad4669cee6c6109b0e098b1e10466`
 - `aapt2 dump badging`：`versionCode='3' versionName='0.2.1'`，`application-label:'HowToCook TV'`，minSdk 26 / targetSdk 35
@@ -507,7 +507,7 @@ TonightPickerTest        tests=4   failures=0
 
 ### 4. APK 归档（0.2.2 / versionCode 4）
 
-- 归档：`C:\ks02\github-apk-sources\02-apks\HowToCookTV_v0.2.2-debug.apk`
+- 归档：`02-apks/HowToCookTV_v0.2.2-debug.apk`
 - 字节数：**18,958,251 B**（并入「焦点与橙色用法规范 + 0.2.1 复验 3 项小修 + 文字全白 / 橙色仅焦点环」后重打覆盖；中间版本 18,961,346 B / `c9205123…475`，首版连续滚动包 18,862,728 B / `b9b45ea4…f01`）
 - SHA-256：`821dfb859ece76265940d3018837eda5b3c391ccb94067fee4a0b93fcced6778`
 - `aapt2 dump badging`：`versionCode='4' versionName='0.2.2'`；签名 V3.0 证书 SHA-256 `07d651df…62fc7`（同团队 key）
@@ -583,7 +583,7 @@ Pattern: roundRect(color(R.color.primary | STATE_SELECTED to <橙底> | 0x24FF7A
 → res XML：只有 themes.xml / values-v31 的 colorAccent / colorControlActivated 仍指向 @color/primary（平台属性）
 ```
 
-APK：`C:\ks02\github-apk-sources\02-apks\HowToCookTV_v0.2.2-debug.apk`，**18,958,251 B**，SHA-256
+APK：`02-apks/HowToCookTV_v0.2.2-debug.apk`，**18,958,251 B**，SHA-256
 `821dfb859ece76265940d3018837eda5b3c391ccb94067fee4a0b93fcced6778`（versionCode 4 / 0.2.2，签名 `07d651df…62fc7`；含后续「文字全白」调整，见下一节）。
 
 ### 4. 复验要点（焦点 / 橙色 / 3 小修）
@@ -639,7 +639,7 @@ BUILD SUCCESSFUL in 18s
 39 actionable tasks: 3 executed, 36 up-to-date
 ```
 
-- 归档（同名覆盖）：`C:\ks02\github-apk-sources\02-apks\HowToCookTV_v0.2.2-debug.apk`
+- 归档（同名覆盖）：`02-apks/HowToCookTV_v0.2.2-debug.apk`
 - 字节数：**18,958,251 B**；SHA-256：`821dfb859ece76265940d3018837eda5b3c391ccb94067fee4a0b93fcced6778`
 - `aapt2 dump badging`：`versionCode='4' versionName='0.2.2'`；签名 V3.0 证书 `07d651df…62fc7`
 
@@ -760,7 +760,7 @@ BUILD SUCCESSFUL in 22s
 39 actionable tasks: 6 executed, 33 up-to-date
 ```
 
-- 归档：`C:\ks02\github-apk-sources\02-apks\HowToCookTV_v0.2.3-debug.apk`
+- 归档：`02-apks/HowToCookTV_v0.2.3-debug.apk`
   - 字节：**35,619,124 B**；SHA-256：`f6424075d088f8d6a2792f8cdf6a2943c8a4b9e1d96e6755fe491b75ea06634e`（按硬规则复核后重建的同名归档，覆盖此前 35,505,548 B / `4ca48dc0…` 版本）
   - `aapt2 dump badging`：`versionCode='5' versionName='0.2.3'`；签名与 0.2.2 同一证书（V3 SHA-256 `07d651df…62fc7`）
   - 包内校验：`assets/covers/*.webp` 374 张、`assets/covers/full/*.webp` 374 张、`assets/data/recipes.json` 374 条 `has-cover`（引用文件 0 缺失）、`menu-pack.json` packVersion 2。
@@ -841,7 +841,7 @@ BUILD SUCCESSFUL in 16s
 39 actionable tasks: 3 executed, 36 up-to-date
 ```
 
-- 归档：`C:\ks02\github-apk-sources\02-apks\HowToCookTV_v0.2.4-debug.apk`
+- 归档：`02-apks/HowToCookTV_v0.2.4-debug.apk`
   - 字节：**35,681,736 B**；SHA-256：`56e0e1a253ec6dcc35104ce4abbac97c6e712fd62d76ec61e1f0a1ffbf15ab92`
   - `aapt2 dump badging`：`versionCode='6' versionName='0.2.4'`；签名与 0.2.2 / 0.2.3 同一证书（V3 SHA-256 `07d651df…62fc7`）
   - 包内资产与 0.2.3 一致：1448 条目 / 753 个 assets（`covers` 374 + `covers/full` 374 + data 等），数据与封面未变。
@@ -877,7 +877,7 @@ BUILD SUCCESSFUL in 16s
 | 4 | 下载校验切换回滚 | `PackUpdateCoordinator.install` → 下载 zip 到 `cacheDir/pack-updates/` → `PackInstaller`：校验 `size` 与 `sha256`（不符失败）→ `PackZip.unzip` 防 zip-slip（拒绝对路径 / 盘符 / `..` / canonical 越界，条目数 ≤20000、总字节 ≤512MiB）到 `filesDir/packs/.tmp-*` → 校验 `menu-pack.json`（schemaVersion / packId / packVersion / minAppVersion）、`recipeCount` 与实际条数一致、`recipes.json` / `search-index.json` / `placeholder.json` 可解析 → 移入 `filesDir/packs/<packId>-v<packVersion>/` → 写 `menu_pack.active_pack_id` → `HowToCookApplication.reloadActivePack()` 进程内重载（`MenuPackRepository.reload` + 重新解析）→ 清理旧外部包（保留内置包）→ 删缓存 zip。任一步失败：删半成品、保留原活动包、返回简短原因（横幅 `更新失败：…（可重试）` / 设置页状态行 + toast，可重试）。设置页：当前数据包（packId · 版本 · 内置/外部 · 来源数 · 条数）、数据包更新状态行、`[检查菜单更新]`（force，忽略节流立即查，toast + 状态行；有新版弹 `[更新] [稍后]` 确认框）、`[回滚到内置包]`（有外部包时显示，确认后清 `active_pack_id` + 删全部外部包 + 重载）。`MenuPackRepository.loadActiveRepository`：外部包结构不合法或解析失败自动回落内置包（`ActivePackLoad.fellBackToBuiltin` / `fallbackReason` / `attemptedPack`），Application 回落时清 `active_pack_id` 并删损坏的外部包目录 |
 | 5 | 单测（本地 fixture，不联网） | 新增 **33 条**（74 → **107 条**）：`PackUpdateRulesTest` 9（夹具 manifest 解析且 sha256/size 与 zip 一致、草案多余字段兼容、schema/版本/minAppVersion/字段非法拒绝、版本比较、24h 节流、sha256 已知向量、地址常量与覆盖）、`PackZipTest` 4（夹具解压、6 种 zip-slip 条目拒绝且不写出目标外、损坏 zip、目录/嵌套正常解压）、`PackInstallerTest` 9（安装 + 归一 `data/menu-pack.json`、size 不符、sha 不符、recipeCount 不符（远端/包内两种）、recipes.json 损坏、缺清单、packId/版本/minApp 不符、zip-slip 不留半成品、非 zip）、`PackUpdateFlowTest` 11（24h 节流 + force + 离线跳过 + 失败静默并记节流、schema/minApp 拒绝、安装切换 → 外部包读到 2 道测试菜 + 封面 URI 按外部包根解析 + 缓存/旧包清理、稍后记版本、失败保留原活动包可重试（sha/size/下载失败）、旧包清理、新包加载失败回退切换、回滚内置 374、缺文件损坏回落、recipes.json 损坏回落）。夹具：`app/src/test/resources/pack-fixture/`（`pack-v3.zip` 4,332 B / sha256 `2a50e1c3…ee2a`，含 2 道测试菜「测试菜一 / 测试菜二」+ pack-manifest.json + 3 份坏清单 + 解包后 JSON/封面；生成脚本 `verify/m-pack/make_fixture.py`） |
 | 6 | 不得改变 | `assets/data/recipes.json` 374 条与封面、`assets/data/menu-pack.json`（仍 `builtin-v1` / packVersion 2 / 374）、既有 74 条单测（全部保持通过）、UI 视觉规范（暖白字 + 橙色仅焦点环；提示条/设置页按钮复用 `Widgets.primaryPill/ghostPill` 深底细描边，无橙色填充底） |
-| 7 | 版本与交付 | `versionCode 7` / `versionName "0.2.5"`；离线 `testDebugUnitTest`（107 条全绿）+ `assembleDebug` 通过，日志 `build-logs/testDebugUnitTest.log` / `build-logs/assembleDebug.log`；APK 归档 `C:\ks02\github-apk-sources\02-apks\HowToCookTV_v0.2.5-debug.apk`，**35,562,944 B**，SHA-256 `be59acd2ebbc583a5ed713a35678799b2b5e23b6bb44331ad9d5c030ac2c306f`；`PROGRESS.md` / `README.md` 已更新 |
+| 7 | 版本与交付 | `versionCode 7` / `versionName "0.2.5"`；离线 `testDebugUnitTest`（107 条全绿）+ `assembleDebug` 通过，日志 `build-logs/testDebugUnitTest.log` / `build-logs/assembleDebug.log`；APK 归档 `02-apks/HowToCookTV_v0.2.5-debug.apk`，**35,562,944 B**，SHA-256 `be59acd2ebbc583a5ed713a35678799b2b5e23b6bb44331ad9d5c030ac2c306f`；`PROGRESS.md` / `README.md` 已更新 |
 
 ### 2. 新增 / 修改文件
 
@@ -950,7 +950,7 @@ logic.TonightPickerTest       tests=4   failures=0
 
 ### 4. APK 事实核对（0.2.5 / versionCode 7）
 
-- 归档：`C:\ks02\github-apk-sources\02-apks\HowToCookTV_v0.2.5-debug.apk`
+- 归档：`02-apks/HowToCookTV_v0.2.5-debug.apk`
 - 字节：**35,562,944 B**；SHA-256：`be59acd2ebbc583a5ed713a35678799b2b5e23b6bb44331ad9d5c030ac2c306f`
 - `aapt2 dump badging`：`package: name='com.yexingyu.howtocook.tv' versionCode='7' versionName='0.2.5'`，`application-label:'HowToCook TV'`
 - 权限：`INTERNET`、`ACCESS_NETWORK_STATE`（+ androidx 的 `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`）
@@ -1088,7 +1088,7 @@ logic.TonightPickerTest       tests=4   failures=0
 
 ### 4. APK 事实核对（0.2.6 / versionCode 8）
 
-- 归档：`C:\ks02\github-apk-sources\02-apks\HowToCookTV_v0.2.6-debug.apk`
+- 归档：`02-apks/HowToCookTV_v0.2.6-debug.apk`
 - 字节：**35,569,303 B**；SHA-256：`0c9e91fe25fc4b9848890b7821bad3d2aaf31a9d75cd7eb2a10558d9f51fecab`
 - `aapt2 dump badging`：`package: name='com.yexingyu.howtocook.tv' versionCode='8' versionName='0.2.6'`，`application-label:'HowToCook TV'`
 - `aapt2 dump xmltree AndroidManifest.xml`：`android:usesCleartextTraffic=true`（debug 变体）；release 合并 manifest（`processReleaseManifest`，versionCode 8）**无** `usesCleartextTraffic`
@@ -1228,7 +1228,7 @@ logic.TonightPickerTest       tests=4   failures=0
 
 APK 事实核对：
 
-- 归档：`C:\ks02\github-apk-sources\02-apks\HowToCookTV_v0.2.7-debug.apk`
+- 归档：`02-apks/HowToCookTV_v0.2.7-debug.apk`
 - 字节：**35,575,597 B**；SHA-256：`c040de48d6ca704b8c0a17bff54785f35869e7c5e9dd814eae2048f7eb0ad223`
   （注：0.2.7 随后并入「检查更新 404/超时修复 + 固定 tag + 镜像兜底」，同名重打包覆盖为 **35,579,189 B** /
   SHA-256 `eec944925b47e6d66b3b65d7fd953318634ba9294b5a17cbbba9f291c6353da4`，见下一节）
@@ -1315,7 +1315,7 @@ APK 事实核对：
 ### 3. 构建 / 单测 / APK（0.2.7 重打包）
 
 - 主代码编译 0 新增警告（既有 4 条不变）；`testDebugUnitTest` **127 条全绿**（`build-logs/testDebugUnitTest.log`）；`assembleDebug` 通过
-- 同名覆盖归档：`C:\ks02\github-apk-sources\02-apks\HowToCookTV_v0.2.7-debug.apk`
+- 同名覆盖归档：`02-apks/HowToCookTV_v0.2.7-debug.apk`
   - 字节：**35,579,189 B**；SHA-256：`eec944925b47e6d66b3b65d7fd953318634ba9294b5a17cbbba9f291c6353da4`
   - `aapt2 dump badging`：`versionCode='9' versionName='0.2.7'`；签名 `07d651df…62fc7`
   - dex 核对：`menu-packs/pack-manifest.json` 命中、`releases/latest/download/pack-manifest` 0、`gh-proxy.com` / `ghproxy.net` / `ghfast.top` 各命中、`10.192.` 0 命中
@@ -1402,7 +1402,7 @@ logic.TonightPickerTest       tests=4
 
 ### 4. APK 事实核对（0.2.8 / versionCode 10）
 
-- 归档：`C:\ks02\github-apk-sources\02-apks\HowToCookTV_v0.2.8-debug.apk`
+- 归档：`02-apks/HowToCookTV_v0.2.8-debug.apk`
 - 字节：**35,755,080 B**；SHA-256：`5fd95830a393929fb54a0cc12eb965c1c89460e653757b14f9abfea4e20a2a73`
 - `aapt2 dump badging`：`versionCode='10' versionName='0.2.8'`；`application-label:'HowToCook TV'`
 - `aapt2 dump xmltree AndroidManifest.xml`：`usesCleartextTraffic=true`（debug-only）；`scheme="howtocooktv"`；`meta-data com.gentv.tv.home.PROTOCOL_MAJOR` / `CONTENT_SERVICE=com.yexingyu.howtocook.tv.HowToCookHomeContentService`；`service …HowToCookHomeContentService`（action `com.gentv.tv.home.BIND_CONTENT`）；`provider …PanelCoverProvider authorities=com.yexingyu.howtocook.tv.covers`
@@ -1499,7 +1499,7 @@ test：新增 `ui/UiComplianceTest.kt`（**10 条**）；`logic/RecipeFiltersTes
 - 主代码既有 4 条警告不变（CookActivity 1 / DetailActivity 2 / RecipeCoverView 1），本轮新增 **0**；单测 0 警告
 - `testDebugUnitTest`：**154 条全绿**（127 + 16[DeepLinks 6 + PanelProtocol 4 + PanelSnapshot 6] + UiCompliance 10 + RecipeFilters +1 = 154；143 + 11）
 - `assembleDebug`：`BUILD SUCCESSFUL in 1m 17s`；`:app:generateReleaseBuildConfig` 后 debug / release `BuildConfig.java` 均 `VERSION_CODE = 11` / `VERSION_NAME = "0.2.9"` / 官方固定 tag `menu-packs` URL
-- 归档：`C:\ks02\github-apk-sources\02-apks\HowToCookTV_v0.2.9-debug.apk`
+- 归档：`02-apks/HowToCookTV_v0.2.9-debug.apk`
   - 字节：**35,753,111 B**；SHA-256：`88ebed1982b2d5f781baca8ed93296f95bfdb23f39c9bc12eebc2f7fcc72e38e`
   - `aapt2 dump badging`：`versionCode='11' versionName='0.2.9'`；签名 `07d651df…62fc7`
   - 清单核对：`usesCleartextTraffic=true`（debug-only）、`scheme="howtocooktv"`、GHCP meta-data / `BIND_CONTENT` service、`authorities=com.yexingyu.howtocook.tv.covers` 均保留
@@ -1588,7 +1588,7 @@ test：新增 `ui/UiComplianceTest.kt`（**10 条**）；`logic/RecipeFiltersTes
 - 测试（`app/build/test-results/testDebugUnitTest/`）：**167 条全绿，0 failures / 0 errors**（154 + `AssetGuardrailTest` 3 + `LicenseSummaryTest` 5 + `CookingStepsTest` +2 + `RecipeRepositoryTest` +2 + `RecipeMetaTest` +1）；
   主代码既有 4 条警告不变、新增 0；单测 0 警告。
 - 构建：`:app:testDebugUnitTest` + `:app:assembleDebug` + `:app:assembleRelease` 全部 `BUILD SUCCESSFUL`（离线 / no-daemon / in-process；`build-logs/testDebugUnitTest.log`、`build-logs/assembleRelease.log`）。
-- 归档（`C:\ks02\github-apk-sources\02-apks\`）：
+- 归档（`02-apks/`）：
   - **`HowToCookTV_v0.3.0-release.apk`**：34,232,959 B，SHA-256 `8ff84bf4eab4ef3a47a140801a1d2bc90ade44324f9a822b9b96167b6f0826f1`（vc12 / 0.3.0；签名 `07d651df…62fc7`；release manifest 无 `usesCleartextTraffic`，`howtocooktv` scheme / GHCP meta-data / `BIND_CONTENT` service / `PanelCoverProvider` 保留；dex 含 `HowToCookTV/0.3.0`、`menu-packs/pack-manifest.json`、`attribution.json`，无 `10.192.` / `releases/latest` / 测试菜关键字）；
   - **`HowToCookTV_v0.3.0-debug.apk`**：35,659,448 B，SHA-256 `d7e11d8dfb80472b7d4549d17e8cf8e2dce02bd43184ab83e87660cebb484964`（vc12 / 0.3.0；debug cleartext 保留）。
 - BuildConfig（debug & release `app/build/generated/source/buildConfig/*/…/BuildConfig.java`）：`VERSION_CODE = 12`、`VERSION_NAME = "0.3.0"`、
@@ -1655,7 +1655,7 @@ test：新增 `ui/UiComplianceTest.kt`（**10 条**）；`logic/RecipeFiltersTes
 ### 4. 重建与归档（versionCode 12 / 0.3.0 不变）
 
 - `:app:testDebugUnitTest` → **168 条全绿**（0 failures / 0 errors）；`:app:assembleDebug` + `:app:assembleRelease` → `BUILD SUCCESSFUL`（离线 / no-daemon / in-process；主代码既有 4 条警告不变）。
-- 覆盖归档（`C:\ks02\github-apk-sources\02-apks\`）：
+- 覆盖归档（`02-apks/`）：
   - **`HowToCookTV_v0.3.0-release.apk`**：34,234,303 B，SHA-256 `72b86e3b6e57b426b0d8f552e6fd6792e106688614a5a65c55591813f7a01877`（vc12 / 0.3.0；签名 `07d651df…62fc7`；apksigner verify 通过；release manifest 无 `usesCleartextTraffic`；dex 含 `HowToCookTV/0.3.0`、`hostContractViolations`、`protocolMajor`，无 `10.192.` / `releases/latest` / 测试菜）；
   - **`HowToCookTV_v0.3.0-debug.apk`**：35,796,365 B，SHA-256 `84551fe3b67600bfdc24bbed254eba15f0885ffe6aadd468d0f838c5b5a3a33d`（vc12 / 0.3.0；debug cleartext 保留；zip CRC 校验通过；相较上一版 debug 包 +137 KB 来自 dex 重新打包的 zip 对齐 / padding，代码实际增量 dex 未压缩 +6.4 KB）。
 - 未动核对：`recipes.json` sha256 `7b650fe7…c611`、`attribution.json` `f35ea086…`、`menu-pack.json` `206d53d7…`、`search-index.json` `053bf86c…` 与上一版 0.3.0 一致；
@@ -1864,7 +1864,7 @@ test：新增 `ui/UiComplianceTest.kt`（**10 条**）；`logic/RecipeFiltersTes
 ### 6. 构建与归档（versionCode 12 / 0.3.0 不变）
 
 - `:app:testDebugUnitTest`（185）+ `:app:assembleDebug` + `:app:assembleRelease` 全过（离线 / no-daemon / in-process）。
-- 覆盖归档（`C:\ks02\github-apk-sources\02-apks\`）：
+- 覆盖归档（`02-apks/`）：
   - **`HowToCookTV_v0.3.0-release.apk`**：**34,268,876 B**，SHA-256 `bac7afe1e2a028cf651502baed5da36c687b3054d4af50cb6214c354b8adc105`
     （vc12 / 0.3.0；签名 `07d651df…62fc7`；apksigner verify 通过；release manifest 无 `usesCleartextTraffic`；权限 = INTERNET / ACCESS_NETWORK_STATE / **REQUEST_INSTALL_PACKAGES**（+ androidx 动态接收器权限）；
     `FileProvider` authority `com.yexingyu.howtocook.tv.fileprovider`、`grantUriPermissions=true`、meta-data `android.support.FILE_PROVIDER_PATHS` → `xml/app_update_paths`（release 资源优化重命名 `res/Tm.xml`，内容 `cache-path name=app_updates path=app-updates/`）；
@@ -1879,3 +1879,66 @@ test：新增 `ui/UiComplianceTest.kt`（**10 条**）；`logic/RecipeFiltersTes
 2. **`update.json` 与 `v0.3.0` Release 未发布**（W1 负责）：`update.json` 的 `size`/`sha256` 必须与最终 `HowToCookTV_v0.3.0-release.apk` 真值一致（`versionCode=12`、`versionName="0.3.0"`、`apkUrl=…/releases/download/v0.3.0/<file>.apk`）；`/releases/latest` 必须指向 `v0.3.0`，`menu-packs` Release 必须 `make_latest=false`。
 3. **未做自动安装后重启**：安装完成后由系统安装器接管，App 不自动重启（提示用户重新打开应用）；如需自动化可用 `Intent.ACTION_PACKAGE_REPLACED` 广播（未接）。
 4. 其余同 v0.3.0 一节（外部 `menu-pack.zip` 未重打、`export.py` 未改、换图未做、源数据瑕疵）。
+
+## v0.4.0-dev Worker B（UI）：搜索页「结果 / 候选与键盘重合」修复（versionCode 14 / 0.4.0-dev 开发包）
+
+> 操作者反馈：搜索结果多于一屏（如 `hongshao` 11 道）时结果行与键盘重合；顶部「候选：……」摘要行与结果列表重复。
+> 只改 UI 侧（`SearchActivity.kt` + `ui/UiComplianceTest.kt` + `app/build.gradle.kts` 版本号 + 文档）；**不动** `data/`、`logic/` 与 GenTV 面板 / 深链文件（HowToCookHomeContentService / PanelCoverProvider / PanelSnapshot / HomePanelSnapshotBuilder / DeepLinks / PanelProtocol 等）。按 §0：不做 QA / gatekeeper / 双盒，不出 release，不 git、不操作盒子。
+
+1. **根因**：`FocusableScrollView` 全局默认 `clipChildren=false`（详情 / 做饭页靠它让焦点放大不被裁），搜索页 `resultsScroll` 又 `clipToPadding=false` → 结果行超出一屏后画到自身 bounds 之外压到下方键盘上（聚焦行 `translationZ=2` 还盖在键帽 `1` 之上）；顶部 `candidateText`（「候选：红烧鱼 · 简易红烧肉 · …」）与结果列表重复，还挤占结果区高度。
+2. **结果区与键盘硬隔离**：`resultsScroll` **仅本页** `clipChildren = true` + `clipToPadding = true`（`FocusableScrollView` 全局默认 false 保持不变，详情 / 做饭页焦点放大不受影响）；结果区底部内边距 `RESULT_BOTTOM_GAP_DP = 14` 设计 dp（12–16 区间）→ 最后一条结果与键盘之间留白。
+3. **键盘停靠区**：新增 `keyboardDock`（`wrap_content` 贴底、通栏）：不透明底色 `bg_sunken` + 顶部 1 设计 dp `outline` 细分隔线，`keyboardPanel`（26 键 QWERTY，只含按键）包在其中 → 视觉彻底分层。
+4. **纵向三段**：顶栏（固定，`SAFE_TOP_DP` 27 + 高 30）→ 结果 / 热门区（`weight=1`，左右 `SAFE_SIDE_DP` 48）→ 键盘停靠区（`wrap_content`）。结果区可用高度比 0.3.1 多约 20 设计 dp（约 4.4 行可见）；焦点下移只滚结果区，末条结果停在键盘上方。
+5. **删除顶部候选摘要行**：删 `candidateText` 与 `buildCandidateLine()`（无输入时的用法提示由热门搜索区的 tip 承担）；右上角保留「命中 N 道」；结果行继续标注「首字母 / 全拼 / 精确 / 菜名 / 别名 / 原料 / 厨具 / 标签」。
+6. **保留 0.3.1**：热门搜索只在未输入时于上半屏出现一次、键盘区无 tail chips、26 键 10/9/7 阶梯居中置底、功能行居中、无 T9 / 无常用食材、焦点链路（键盘↑→结果 / 热门、结果↓→键盘、BACK 结果→键盘→退出）、删除 / 清空 / 空格。
+7. **单测与构建**：`UiComplianceTest` 搜索页断言改为「无候选摘要行（无 `candidateText` / `buildCandidateLine` / `候选：`）+ 保留「命中 N 道」与 `SearchQueries.matchLabel`」，新增 `searchResultAreaClipIsolatedFromKeyboard`（本页 `clipChildren/clipToPadding = true`、底部留白 12–16、停靠区不透明底 + 分隔线、全局 `FocusableScrollView` 默认仍 false），版本断言改 `versionCode = 14` / `versionName = "0.4.0-dev"`。离线 `:app:testDebugUnitTest` **215 条全绿**（0 failures / 0 errors / 0 skipped，含 Worker A 并行新增的 `TableComboPickerTest` 8 / `TipOfDayTest` 5 等），`:app:assembleDebug` 通过（日志 `build-logs/workerB-v040-test-debug.log`）。
+8. **交付 APK**（覆盖旧 dev 包；`02-apks` 里已发布 v0.3.x 归档未动）：`02-apks/HowToCookTV_v0.4.0-dev-debug.apk`，**36,320,435 B**，SHA-256 `6341da6794f24d3b888f5aa40a2ecc4a1af267dca0f977c7a9bb82f7c3bc26a9`；`aapt2 dump badging` → `versionCode='14' versionName='0.4.0-dev'`；`classes5.dex` 含 `RESULT_BOTTOM_GAP_DP` / `keyboardDock`、不含 `candidateText` / `buildCandidateLine`。
+9. **待操作者手测**（未上机，按约定不操作盒子）：① 空输入时热门搜索只出现一处、键盘不盖上方；② 输入 `hongshao`（11 条）可上下滚动、最后一条完整停在键盘上方、无重合 / 不闪 / 不截断；③ 输入 `hsr` / `hongshaorou` 的命中数与标签（首字母 / 精确）。
+10. **未动**：`data/PackNetwork.kt` 的 `USER_AGENT` 仍为 `HowToCookTV/0.3.1`（data 层常量，本任务只改 UI 侧）；正式 0.4.0 版本号 / release / update.json 之后再说。
+
+## v0.4.0-dev Worker B · 任务 B1：首页按 01-home 落地（+ 先重打含逻辑层的 dev APK）
+
+> 范围：UI 侧独占（`MainActivity` / 新 `TipActivity` / `ui/**` / `res/values/colors.xml` / `AndroidManifest.xml` / 分类页 `CatalogActivity` 入口参数）；**不动** `data/`、`logic/` 逻辑与 GenTV 面板 / 深链文件；不改 374 道菜与 374 张封面；不 git、不操作盒子、不跑 QA/gatekeeper/双盒。
+
+### 0. 步骤 0：先重打一次含 Worker A 逻辑层的 dev APK
+
+- 离线 `:app:testDebugUnitTest` **222 条全绿**（0 failures / 0 errors）+ `:app:assembleDebug` 通过（日志 `build-logs/workerB-b0-rebuild.log`）。
+- 覆盖归档：`02-apks/HowToCookTV_v0.4.0-dev-debug.apk`（vc14 / 0.4.0-dev）**36,467,099 B**，SHA-256 `57570e13faedfdf790569d36c9762a9bfd6a49eb2e4238ebb08f480f1be137c0`（含 Worker A 的 tonightMenu / TableComboPicker / TipOfDay / AIR_FRYER / CookSpeech / PanelLeadPicker），供操作者先手测「搜索重合修复 + 逻辑层」。该包随后被 B1 的包覆盖（见下）。
+
+### 1. 首页（01-home.png / 方案 §2）
+
+1. **顶栏（固定不滚）**：`HowToCook TV` + 本机时间＋问候（`HH:mm · 早饭/午饭/晚饭/夜宵时间`，5–9 / 10–13 / 14–20 / 其余，纯函数 `HomeContent.greeting/clockLine`）+ 右侧搜索入口「搜索菜名 / 首字母」（放大镜 + ring 外环）+ `● 离线 · 374 道`（绿点 + 文案）。顶栏总高 = `SAFE_TOP_DP 27 + 28 = 55`，不透明 bg 盖在滚动内容之上。
+2. **左侧栏**：推荐（active，左侧 1.5 设计 dp 暖橙指示条）/ 分类 / 收藏 / 最近 / 搜索 + 底部设置；沿用图标 + 标签样式，按效果图改用 0.4.0 圆角 / 底色；左缘仍在 82px 安全线内。
+3. **第一行**：左 Hero「今晚吃什么」（`TonightPicker`：kicker + 菜名 32 设计 sp + `RecipeMeta.metaLine`（`约 X 分钟 · 难度 ★★★★ · 约 N 大卡（估算）`）+ 2 行简介（`maxLines=2` 省略，`text_desc` #D8C6B5，不再铺到图上）+ 199×142 成品图右侧 + `▶ 开始做饭` / `换一道`；「换一道」不改一桌菜）＋ 右「一桌菜」卡（`TableComboPicker.pick(recipes, excludeUid=当前 Hero, previous=上次搭配)`，3 张封面 + 菜名 + `荤 · 40 分钟` + 底注 `1 荤 · 1 素 · 1 汤，今晚不用再纠结` + `换一桌`）。
+   - **今晚菜单联动**：`store.tonightMenuUids()` 非空 → 标题 `今晚菜单 · 我选的菜`、显示前 3 道、超出显示 `还有 N 道`、`换一桌` 换成 `清空`（`TvConfirmDialog` 确认 → `store.clearTonightMenu()`）；空 → 自动搭配。每道菜可聚焦，OK 进 `DetailActivity`。
+4. **第二行**：左「继续做饭」（`store.inProgressRecents()` 最近 3 条：封面 80dp + 菜名 + `步骤 x / y · p%` + `TvProgressBar` 细进度条；点击 `CookActivity.intent(..., resume=true)`，长按收藏；**无进度整行隐藏**，左区不空占位）＋ 右「今日小技巧」卡（`TipOfDay.pickToday(repo.tips())`：`今日小技巧 · N 分钟` + 标题 2 行 + 摘要 2 行 + `查看技巧 ›` 视觉按钮；整卡可聚焦，点击进 `TipActivity`）。
+5. **第三行「按场景找」6 张场景卡**（`HomeContent.scenes()`，纯文字 + 极轻暖光，无橙底）：`30 分钟内` → Catalog `WITHIN_30`；`新手友好` → `BEGINNER`；`空气炸锅` → `AIR_FRYER`；`早餐` → 分类 `breakfast`；`汤与粥` → 分类 `soup`；`一桌菜` → 弹层 `HomeTableDialog`（当前搭配 / 今晚菜单 + 换一桌 / 清空 / 关闭，复用 `TableComboPicker`，不新增频道）。
+6. **新 `TipActivity`**（只读技巧阅读页）：`‹ 返回` + 标题 + `今日小技巧 · N 分钟` + 清洗后正文（`ui/TipFormatter`：去 `**` / 反引号 / `[文字](链接)`，表格逐行 `单元格 · 单元格` 去竖线与分隔行，`ul/ol` 成行，`img` 跳过；正文字号 13 设计 sp = 26px、代码 / 表格 12 设计 sp = 24px）；`FocusableScrollView` 可滚；无上下篇；BACK 返回。`AndroidManifest.xml` 已注册。
+7. **分类页入口**：`CatalogActivity.intent(context, categoryKey, filter)` 支持初始筛选（`EXTRA_FILTER` → `RecipeFilter.fromKey`）；`AIR_FRYER` 第 6 个 chip 自动出现（6 chip + 「共 N 道」约 400 设计 dp < 内容宽 743，不挤爆；最右 chip → 原地停住、最左 chip ← 回侧栏保持）；无结果沿用空态文案不崩。
+8. **公共组件 / token（方案 §1）**：`ui/TvSurfaces`（卡片 / Hero / 小技巧 / 场景卡背景 + 径向暖光）、`ui/TvProgressBar`（细进度条）、`ui/TvComponents` 内联于 MainActivity；`values/colors.xml` 升到 0.4.0 token（bg `#14100D`、surface `#1F1813`、surface_focus `#30231B`、card_line/card_line_soft、text_desc `#D8C6B5`、btn_primary/ghost、pill_bg、progress、dot_ok 等；ring `#FFB37A` 不变）；`ui/RecipeCoverView` 新增可选圆角参数（默认 8 不变）。
+9. **焦点链**：顶栏搜索 ↔ Hero（开始做饭 / 换一道）→ 一桌菜（换一桌/清空 + 3 道菜）→ 继续做饭（≤3）→ 今日小技巧 → 按场景找（6 张）；每行最左 ← 回左栏对应导航项；最后一行 ↓ 原地停住；每次渲染后 `wireFocus()` 重新接线；返回首页按 tag 恢复上次焦点（无则回 Hero 主按钮）。
+10. **单测**：`HomeContentTest` 新增 10 条（问候 / 时钟、桌子文案、`还有 N 道`、时长格式、菜位标签、6 场景与落点、tip 摘要、19 篇内置 tips 清洗 0 残留、TipFormatter 表格 / 列表 / code、`TableComboPicker` 与首页小标）；`UiComplianceTest` 新增 `homeFollowsV040Design` 并更新顶栏高度 / RAIL 常量 / 空态断言。合计 **233 条全绿**（0 failures / 0 errors / 0 skipped）。
+11. **构建与归档**：离线 `:app:testDebugUnitTest --rerun` 233 全绿 + `:app:assembleDebug` 通过（日志 `build-logs/workerB-b1-test-build.log`）。
+    - **`02-apks/HowToCookTV_v0.4.0-dev-debug.apk`**（覆盖步骤 0 的包；vc14 / 0.4.0-dev）：**36,671,188 B**，SHA-256 `285894bd5406bd6860af10145d88ec0e8a0f1bf63028f8ec890c57daeb93d30e`；`aapt2` 确认 Manifest 注册 `com.yexingyu.howtocook.tv.TipActivity`；`classes3/5.dex` 含 `HomeContent` / `TipFormatter` / `HomeTableDialog` / `TvProgressBar` / `TvSurfaces` / `TipActivity`。v0.3.x 归档未动。
+12. **请操作者重点看**：① 首页整体是否与 01-home 一致（Hero / 一桌菜 / 继续做饭 / 今日小技巧 / 6 场景卡 / 左侧栏 / 顶栏时间问候）；② 一桌菜「换一桌」轮换、点菜进详情；在详情加入今晚菜单（B2 才做按钮，本包暂用 `tonightMenu` 需等 B2 或在已有 tonightMenu 数据时看联动）与 6 个场景卡落点（30 分钟内 / 新手友好 / 空气炸锅 / 早餐 / 汤与粥 / 一桌菜弹层）；③ 焦点走一遍：顶栏搜索 → 开始做饭 → 换一道 → 换一桌 → 3 道菜 → 继续做饭 → 小技巧 → 场景卡，及点「查看技巧 ›」进 TipActivity 阅读。
+13. **未做 / 待后续**：详情页「加入今晚菜单 / 来源与许可 / 小技巧」与做饭模式（TTS / 计时环）留给 B2 / B3；首页不显示收藏 / 省时菜行（按 01-home）；`PackNetwork.USER_AGENT` 仍 `HowToCookTV/0.3.1`（data 层未动）；生产盒实机观感待操作者手测。
+
+## v0.4.0-dev · 做饭模式步骤页焦点修正（按操作者反馈）
+
+> 操作者反馈：步骤文字不需要选中框，焦点应落在「开始计时」；右键不应直接下一页。此前给文字加焦点环的第一版做法作废。只改 `CookActivity.kt`，不改其它模块与数据；不 git、不发版。
+
+1. **反馈**：文字区处于焦点时会显示大选中框；而且焦点落在文字区时按右键会直接 `advanceStep`，操作者不接受。
+2. **最终调整**：
+   - `stepScroll` 设为不可聚焦（`isFocusable=false`），不画任何焦点框；移除其焦点环、按键监听与左右切步逻辑。
+   - 进入 / 恢复步骤页时，焦点直接落在主操作：有计时 → 「开始计时」；无计时 → 「下一步」（最后一步为「完成做饭」）。
+   - 右键不再切换步骤；步骤切换只通过底部「上一步 / 下一步」按钮。
+   - 顶栏 / 底部按钮的上下焦点链路改为指向主操作 / 顶栏；长按 OK 手动计时挂到「下一步 / 完成」上（保留原文字区长按能力）。
+3. **验证**：离线 `:app:assembleDebug :app:testDebugUnitTest` 通过，242 tests / 0 failures / 0 errors / 0 skipped。实机（10.192.34.202:5555）：牛排第 15 步（有计时）进入即「开始计时」带焦点环，按右键页面不跳步；红烧鱼第 1 步（无计时）进入即「下一步」带焦点环；文字无选中框；左键可从「开始计时」→「下一步」→「上一步」。
+4. **APK**：`02-apks/HowToCookTV_v0.4.0-dev-debug.apk`（覆盖 dev 包），36,671,188 B，SHA-256 `f6f63667c7f59c30501b610ce94264ea57e61ca2b95b3995fac2f4b6a51631f1`；vc14 / 0.4.0-dev。
+
+## v0.4.0 正式发布（2026-12-18）
+- 四模块（首页/搜索/详情/做饭模式）体验升级 + 做饭步骤焦点修复（步骤文字不参与焦点，默认焦点落「开始计时」/「下一步」，左右键不再切步）。
+- App 更新清单地址与 apkUrl 白名单改为 https://github.com/earthpanda/programmer-cook-custom（menu-packs 数据包地址仍为 yexingyu0319/howtocook-tv 固定 tag menu-packs，不变）。
+- versionCode 14 / versionName 0.4.0；release APK sha256 14123d08585e76ba5d09a2e2810cd25f7e498486e73445af290c0cd9ea9f1033（34,837,860 B）。
+- 构建脚本移除本机 02-keys 绝对路径回退（签名通过 env HOWTOCOOKTV_KEYSTORE_PROPERTIES / local.properties releaseSigningProperties / 工程根 keystore.properties 解析）。
+

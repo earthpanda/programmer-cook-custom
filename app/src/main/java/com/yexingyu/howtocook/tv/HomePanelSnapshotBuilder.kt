@@ -7,10 +7,10 @@ import com.yexingyu.howtocook.tv.logic.PanelCategoryInput
 import com.yexingyu.howtocook.tv.logic.PanelCoverUris
 import com.yexingyu.howtocook.tv.logic.PanelDish
 import com.yexingyu.howtocook.tv.logic.PanelInputs
+import com.yexingyu.howtocook.tv.logic.PanelLeadPicker
 import com.yexingyu.howtocook.tv.logic.PanelProtocol
 import com.yexingyu.howtocook.tv.logic.PanelSnapshotBuilder
 import com.yexingyu.howtocook.tv.logic.TonightPicker
-import kotlin.random.Random
 
 /**
  * 组装 GenTV GHCP `media_grid` 9 卡快照（v2 映射：今晚吃什么 lead + 今日推荐 / 继续做饭叠卡 +
@@ -29,6 +29,7 @@ class HomePanelSnapshotBuilder(private val app: HowToCookApplication) {
         val pkg = app.packageName
 
         // 今日推荐 = 首页 Hero 同源同种子（yyyyMMdd）；今晚吃什么 = 当天另一条种子（排除今日推荐，随机/当天菜）
+        // 0.4.0（方案 §10）：面板 lead 走 PanelLeadPicker —— 主食优先、正常情况下永不 drink（策略见该对象 KDoc）
         val dailyRecipe = TonightPicker(repo).pickForDate(dateKey)
         val tonightRecipe = pickTonight(repo, dateKey, dailyRecipe)
 
@@ -95,12 +96,12 @@ class HomePanelSnapshotBuilder(private val app: HowToCookApplication) {
     private fun coverCard(pkg: String, recipe: Recipe?): String? =
         recipe?.takeIf { it.hasCover }?.let { PanelCoverUris.cardUri(pkg, it.coverAssetPath) }
 
-    private fun pickTonight(repo: RecipeRepository, dateKey: Int, daily: Recipe?): Recipe? {
-        val pool = repo.allRecipes()
-        if (pool.isEmpty()) return null
-        val candidates = pool.filter { it.id != daily?.id }.ifEmpty { pool }
-        return candidates[Random(dateKey.toLong() * 97L + 41L).nextInt(candidates.size)]
-    }
+    /**
+     * 面板 lead「今晚吃什么」：委托给纯逻辑 [PanelLeadPicker]（主食优先、非饮品正餐回退、极端兜底不崩、
+     * `yyyyMMdd` 种子确定性、排除 [daily]）。本方法只负责取数据包全量菜谱。
+     */
+    private fun pickTonight(repo: RecipeRepository, dateKey: Int, daily: Recipe?): Recipe? =
+        PanelLeadPicker.pick(repo.allRecipes(), dateKey, daily)
 
     private fun pickByName(repo: RecipeRepository, name: String): Recipe? =
         repo.allRecipes().firstOrNull { it.name == name && it.hasCover }

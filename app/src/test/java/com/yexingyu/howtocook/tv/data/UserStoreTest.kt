@@ -192,4 +192,128 @@ class UserStoreTest {
         assertFalse(store.keepScreenOn())
         assertFalse(UserStore(backend) { 1L }.keepScreenOn())
     }
+
+    @Test
+    fun tonightMenuToggleKeepsOrderAndPersists() {
+        assertTrue(store.tonightMenuUids().isEmpty())
+        assertEquals(0, store.tonightMenuCount())
+        assertFalse(store.isInTonightMenu("howtocook:a"))
+
+        assertTrue(store.toggleTonightMenu("howtocook:a"))
+        assertTrue(store.toggleTonightMenu("howtocook:b"))
+        assertEquals(listOf("howtocook:a", "howtocook:b"), store.tonightMenuUids())
+        assertTrue(store.isInTonightMenu("howtocook:a"))
+        assertEquals(2, store.tonightMenuCount())
+
+        // 再切一次 = 移出，保持其余顺序
+        assertFalse(store.toggleTonightMenu("howtocook:a"))
+        assertEquals(listOf("howtocook:b"), store.tonightMenuUids())
+
+        // 空白 uid 忽略
+        assertFalse(store.toggleTonightMenu("   "))
+        assertFalse(store.toggleTonightMenu(""))
+        assertEquals(listOf("howtocook:b"), store.tonightMenuUids())
+
+        // 落盘后重新加载仍在
+        assertEquals(listOf("howtocook:b"), UserStore(backend) { now }.tonightMenuUids())
+
+        store.clearTonightMenu()
+        assertTrue(store.tonightMenuUids().isEmpty())
+        assertTrue(UserStore(backend) { now }.tonightMenuUids().isEmpty())
+        assertNull(UserStore(backend) { now }.progressOf("howtocook:b"))
+    }
+
+    @Test
+    fun tonightMenuSetReplacesSanitizesAndDoesNotTouchOtherState() {
+        store.toggleFavorite("howtocook:fav")
+        store.updateProgress("howtocook:cook", 1, 4)
+
+        store.setTonightMenu(listOf("howtocook:a", " howtocook:b ", "howtocook:a", "", "  "))
+        assertEquals(listOf("howtocook:a", "howtocook:b"), store.tonightMenuUids())
+        val reloaded = UserStore(backend) { now }
+        assertEquals(listOf("howtocook:a", "howtocook:b"), reloaded.tonightMenuUids())
+        assertTrue(reloaded.isFavorite("howtocook:fav"))
+        assertEquals(50, reloaded.progressOf("howtocook:cook")!!.percent)
+
+        // 清空今晚菜单不影响收藏 / 最近观看 / 进度
+        store.clearTonightMenu()
+        assertTrue(store.tonightMenuUids().isEmpty())
+        assertTrue(store.isFavorite("howtocook:fav"))
+        assertEquals(1, store.recentCount())
+        assertEquals(50, store.progressOf("howtocook:cook")!!.percent)
+        assertEquals(1, store.favoriteCount())
+    }
+
+    @Test
+    fun legacyJsonWithoutTonightMenuKeepsFavoritesRecentsAndProgress() {
+        val legacy = """
+            {
+              "schemaVersion": 1,
+              "favorites": [{"uid": "howtocook:a", "addedAt": 5}],
+              "recents": [{"uid": "howtocook:b", "viewedAt": 7,
+                           "stepIndex": 2, "stepTotal": 6, "percent": 50}],
+              "settings": {"keepScreenOn": false}
+            }
+        """.trimIndent()
+        val legacyBackend = MemoryStorageBackend(legacy)
+        val migrated = UserStore(legacyBackend) { 1L }
+
+        // 旧 JSON 缺 tonightMenu / speakEnabled → 默认值，既有状态一个不丢
+        assertTrue(migrated.tonightMenuUids().isEmpty())
+        assertFalse(migrated.speakEnabled())
+        assertFalse(migrated.keepScreenOn())
+        assertTrue(migrated.isFavorite("howtocook:a"))
+        val progress = migrated.progressOf("howtocook:b")!!
+        assertTrue(progress.hasProgress)
+        assertEquals(3, progress.stepNumber)
+        assertEquals(50, progress.percent)
+
+        // 加一道今晚菜单后落盘：新字段写入，旧字段一起保留
+        assertTrue(migrated.toggleTonightMenu("howtocook:b"))
+        val raw = legacyBackend.text!!
+        assertTrue(raw.contains("\"tonightMenu\""))
+        val reloaded = UserStore(legacyBackend) { 1L }
+        assertEquals(listOf("howtocook:b"), reloaded.tonightMenuUids())
+        assertTrue(reloaded.isFavorite("howtocook:a"))
+        assertEquals(50, reloaded.progressOf("howtocook:b")!!.percent)
+        assertFalse(reloaded.keepScreenOn())
+        assertFalse(reloaded.speakEnabled())
+    }
+
+    @Test
+    fun tonightMenuJsonIsNormalizedOnLoad() {
+        // 重复 / 空白条目在读取时归一
+        val messy = """{"tonightMenu": ["howtocook:a", "howtocook:a", "", " ", "howtocook:b"]}"""
+        assertEquals(listOf("howtocook:a", "howtocook:b"), UserStore(MemoryStorageBackend(messy)) { 1L }.tonightMenuUids())
+
+        // null 字段回落到默认空列表，不影响收藏
+        val nullMenu = """{"tonightMenu": null, "favorites": [{"uid": "howtocook:z", "addedAt": 1}]}"""
+        val s = UserStore(MemoryStorageBackend(nullMenu)) { 1L }
+        assertTrue(s.tonightMenuUids().isEmpty())
+        assertTrue(s.isFavorite("howtocook:z"))
+
+        // 完全非法 JSON 仍回落空状态（既有行为不变）
+        val broken = UserStore(MemoryStorageBackend("not json")) { 1L }
+        assertTrue(broken.tonightMenuUids().isEmpty())
+        assertTrue(broken.toggleTonightMenu("howtocook:new"))
+    }
+
+    @Test
+    fun speakEnabledDefaultsOffAndPersists() {
+        assertFalse(store.speakEnabled())
+        store.setSpeakEnabled(true)
+        assertTrue(store.speakEnabled())
+        assertTrue(UserStore(backend) { now }.speakEnabled())
+        store.setSpeakEnabled(false)
+        assertFalse(UserStore(backend) { now }.speakEnabled())
+
+        // 与 keepScreenOn / 今晚菜单互不覆盖
+        store.setKeepScreenOn(false)
+        store.setSpeakEnabled(true)
+        store.toggleTonightMenu("howtocook:a")
+        val reloaded = UserStore(backend) { now }
+        assertFalse(reloaded.keepScreenOn())
+        assertTrue(reloaded.speakEnabled())
+        assertEquals(listOf("howtocook:a"), reloaded.tonightMenuUids())
+    }
 }

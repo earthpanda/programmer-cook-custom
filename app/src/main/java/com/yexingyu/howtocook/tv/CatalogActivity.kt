@@ -37,9 +37,11 @@ import kotlinx.coroutines.withContext
 
 /**
  * 分类页：左侧分类栏（全部 + 10 类及计数；全局导航统一在首页左栏，这里不再放「其他」组）+ 顶部搜索入口 +
- * 筛选 chip（全部 / 30 分钟内 / 难度 ≤2 / 15 分钟内 / 新手友好）+
+ * 筛选 chip（全部 / 30 分钟内 / 难度 ≤2 / 15 分钟内 / 新手友好 / 空气炸锅，0.4.0 起第 6 个自动出现；
+ * 6 个 chip 宽约 360 设计 dp +「共 N 道」远小于内容宽 743，不挤爆，最右 chip → 原地停住、最左 chip ← 回侧栏）+
  * 4 列连续纵向滚动网格（RecyclerView + GridLayoutManager，一直往下出新品：
  * 焦点到已加载的最后一行自动追加下一批，没有整页切换 / 页码边界）。
+ * 入口 [intent] 可带分类 key 与初始筛选（首页「按场景找」场景卡：30 分钟内 / 新手友好 / 空气炸锅 / 早餐 / 汤与粥）。
  *
  * 左右键只在行内移动（左边缘可回侧栏）；从详情返回时按 uid 恢复焦点；切换分类 / 筛选后回到顶部。
  */
@@ -69,6 +71,8 @@ class CatalogActivity : TvActivity() {
     private var restoreUid: String? = null
     /** 深链 / 面板 `howtocooktv://category/<key>` 传入的分类（数据加载完成后校验并选中；非法则「全部」）。 */
     private var requestedCategory: String? = null
+    /** 0.4.0：首页场景卡传入的初始筛选 key（`RecipeFilter.key`；非法 / 缺省 → 全部）。 */
+    private var requestedFilter: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -78,6 +82,7 @@ class CatalogActivity : TvActivity() {
             restoreUid = savedInstanceState.getString(KEY_FOCUS_UID)
         } else {
             requestedCategory = intent?.getStringExtra(EXTRA_CATEGORY)
+            requestedFilter = intent?.getStringExtra(EXTRA_FILTER)
         }
         root = newRoot()
         setContentView(root)
@@ -114,6 +119,12 @@ class CatalogActivity : TvActivity() {
                     requestedCategory = null
                     if (requested != null && repo.categories().any { it.key == requested }) {
                         categoryKey = requested
+                    }
+                    // 首页场景卡传入的初始筛选（30 分钟内 / 新手友好 / 空气炸锅 …）
+                    val reqFilter = requestedFilter
+                    requestedFilter = null
+                    if (reqFilter != null) {
+                        filter = RecipeFilter.fromKey(reqFilter)
                     }
                     buildContent()
                     refresh(resetScroll = true)
@@ -457,11 +468,16 @@ class CatalogActivity : TvActivity() {
         private const val KEY_FILTER = "catalog_filter"
         private const val KEY_FOCUS_UID = "catalog_focus_uid"
         private const val EXTRA_CATEGORY = "category"
+        private const val EXTRA_FILTER = "filter"
 
-        /** 分类页入口（0.2.8 深链 `howtocooktv://category/<key>` 用）：[categoryKey] 为空 / 非法则显示「全部」。 */
-        fun intent(context: Context, categoryKey: String? = null): Intent =
+        /**
+         * 分类页入口：深链 `howtocooktv://category/<key>` 用 [categoryKey]（空 / 非法则「全部」）；
+         * 0.4.0 首页场景卡另可带初始筛选 [filter]（null / ALL 表示「全部」）。
+         */
+        fun intent(context: Context, categoryKey: String? = null, filter: RecipeFilter? = null): Intent =
             Intent(context, CatalogActivity::class.java).apply {
                 if (!categoryKey.isNullOrBlank()) putExtra(EXTRA_CATEGORY, categoryKey)
+                if (filter != null && filter != RecipeFilter.ALL) putExtra(EXTRA_FILTER, filter.key)
             }
     }
 }

@@ -23,6 +23,8 @@ import com.yexingyu.howtocook.tv.data.Recipe
 class RecipeCoverView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
+    /** 圆角（设计 dp）：0.4.0 起可按卡片风格指定（默认 8，与旧卡片一致；首页 Hero / 一桌菜用 10–11.5）。 */
+    private val cornerRadiusDesign: Float = 8f,
 ) : FrameLayout(context, attrs) {
 
     private val imageView = ImageView(context)
@@ -34,7 +36,7 @@ class RecipeCoverView @JvmOverloads constructor(
         clipToOutline = true
         outlineProvider = object : ViewOutlineProvider() {
             override fun getOutline(view: View, outline: Outline) {
-                outline.setRoundRect(0, 0, view.width, view.height, UiScale.dpf(8f))
+                outline.setRoundRect(0, 0, view.width, view.height, UiScale.dpf(cornerRadiusDesign))
             }
         }
         imageView.scaleType = ImageView.ScaleType.CENTER_CROP
