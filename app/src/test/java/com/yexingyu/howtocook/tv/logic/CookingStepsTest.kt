@@ -139,6 +139,12 @@ class CookingStepsTest {
         assertEquals("短步骤", CookingSteps.summary("短步骤"))
         assertEquals("一二三四五六七八九十…", CookingSteps.summary("一二三四五六七八九十甲乙丙丁", 10))
         assertEquals("", CookingSteps.summary("   "))
+        // v0.3.0：摘要先过 stripMarkdown —— 兜底旧外部数据包，上一步 / 下一步预览不再出现原始 markdown
+        // （W5 冒烟在 0.2.9 的 continue 页见过 `[米饭](.…`：内置数据已清洗，这里再做一层防御）
+        assertEquals("米饭 一碗", CookingSteps.summary("[米饭](../../staple/米饭/米饭.md) 一碗", 20))
+        assertEquals("米饭 一碗", CookingSteps.summary("**米饭** 一碗", 20))
+        assertEquals("另起锅炒糖色，注意：…", CookingSteps.summary("另起锅炒[糖色](./x.md)，注意：**在此菜谱中**", 10))
+        assertFalse(CookingSteps.summary("[温泉蛋](../../breakfast/温泉蛋/温泉蛋.md)", 12).contains("]("))
     }
 
     // ------------------------------------------------------------ WP4.2 分段编号展示规范

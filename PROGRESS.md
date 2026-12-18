@@ -1603,3 +1603,61 @@ test：新增 `ui/UiComplianceTest.kt`（**10 条**）；`logic/RecipeFiltersTes
 3. **图片质量清单**（`image-audit.md`：crop-heavy 21 / low-bytes 8 / low-detail 7 / small-source 3）未换图。
 4. **源数据瑕疵保留**：4 篇空 `summary`（白灼菜心 / 茄子炖土豆 / 徽派红烧肉 / 煎饺）、13 对重复步骤正文、纯图片附加内容丢弃后残留的引导句（戚风蛋糕「一些参考图片」）。
 5. **真机 / 主盒复验未做**（按约定不操作盒子）：分段顶栏两行布局、详情「来源与许可」长文滚动、设置页「关于与许可」6 行 + ScrollView、估算文案显示宽度待主盒确认。
+
+---
+
+## v0.3.0 P0 修复：GHCP 快照显式输出 `protocolMajor`（重建 v0.3.0，versionCode 仍 12）
+
+> 来源：W5 0.2.9 主盒冒烟（`verify/v030-smoke/result.md`）——宿主绑定 Service、App 回发快照 `HowToCookPanel: snapshot sent template=media_grid bytes=3251`，
+> 但宿主不渲染面板（区域空白）。根因在 App 侧：`PanelSnapshotBuilder` 的 `Json { encodeDefaults = false }` 把等于默认值的 `protocolMajor=1`
+> **省略**（复现件 `verify/v030-smoke/repro-protocolMajor-omitted.txt`），宿主 `HomeContentModel.parse` 第一步 `integer(root,"protocolMajor",1,1)`
+> 用 `org.json.get()` → `JSONException` → `invalidSnapshot` → 静默停止。旧单测只断言 decode 后的默认值，没断言原始 JSON 文本，故未抓到。
+
+### 1. 宿主字段契约（逐项核对 `14_Elaine-Lynn_GenTV/launcher/app/src/main/java/com/gentv/tv/HomeContentModel.java`）
+
+| 位置 | 宿主读取 | 要求 | 本 App 快照 |
+|---|---|---|---|
+| root | `protocolMajor`（`integer(root,"protocolMajor",1,1)`，`get()` 必填） | JSON 整数 1 | **修复后显式输出 `"protocolMajor":1`**（之前被省略 → P0） |
+| root | `snapshotId`（text, 必填, 1..80） | 非空字符串 | ✓ `howtocooktv-grid-<yyyyMMdd>`（26 字符） |
+| root | `template`（text, 必填） | `media_grid` / `media_row` 等枚举 | ✓ `media_grid`（旧宿主回落 `media_row`） |
+| root | `title`（text, 必填, ≤80） | 非空 | ✓ `今天吃什么` |
+| root | `privacy`（text, 必填） | `public` / `personal` | ✓ `personal`（无默认值，一直输出） |
+| root | `ttlSeconds`（`integer(root,"ttlSeconds",1,300)`，`get()` 必填） | 1..300 | ✓ `60`（无默认值，一直输出） |
+| root | `items`（`opt("items") instanceof JSONArray`） | 数组，≤9（media_grid）/ ≤6（media_row） | ✓ 9 / 6 项 |
+| item | `id`（text 必填 ≤80，且唯一） | 非空唯一 | ✓ 9 个唯一 id |
+| item | `title`（text 必填 ≤80） | 非空 | ✓ |
+| item | `activity`（text 可缺 ≤240）；`actionId`（text 可缺 ≤80） | `actionId` 非空时 `activity` 必填 | ✓ 每项都有 `activity` |
+| item | `image`（可选；`content://` 或 `android.resource://`，≤1024） | 非空时协议合法 | ✓ PanelCoverProvider `content://` |
+| 其它 | `subtitle` / `background` / `icon` / `group` / `showCaption` / `progress` / `imageAsBackground` | 可选（缺省即默认） | ✓ 按需输出；可空字段不写 `null` |
+
+### 2. 代码修复
+
+- `logic/PanelSnapshot.kt`：
+  - `json = Json { encodeDefaults = true; explicitNulls = false; ignoreUnknownKeys = true }` —— 显式编码默认值（`protocolMajor` 等），可空字段保持省略（不落 `null`）；
+  - 新增 `REQUIRED_ROOT_KEYS = [protocolMajor, snapshotId, template, title, privacy, ttlSeconds, items]`、`REQUIRED_ITEM_KEYS = [id, title]`；
+  - 新增 `hostContractViolations(text)`：对**原始 JSON 文本**按宿主契约逐项自检（缺 key / protocolMajor 非整数 1 / ttl 越界 / template / privacy / items 数量 / id 唯一 / actionId 缺 activity / image 协议），`build()` 编码后 `require(violations.isEmpty())`——以后若再有人改序列化配置缺字段，构建即失败，不再静默发坏快照（服务回落 `buildFallback` 同样走该自检）。
+- 顺手核对 W5 另一小项（continue 页「上一步预览」原始 markdown `[米饭](.…`）：
+  - v0.3.0 内置数据已由 W2 清洗（`StepHighlighterTest` / `RecipeRepositoryTest` 断言 3548 步 0 链接 / 0 强调），实际渲染点全部走清洗后文本或 `stripMarkdown`：
+    `CookingSteps.summary`（上一步 / 下一步预览）**新增** `StepHighlighter.stripMarkdown` 兜底旧外部数据包；`MainActivity` Hero 简介、`DetailActivity` 简介同样加 `stripMarkdown`；
+    做饭步骤正文 / 详情步骤走 `StepSpans.build`（→ `StepHighlighter.spans`，已去 ** 与链接）；备料清单 / 原料 / 工具 / 计算 / 附加内容 / 搜索副标题 / 卡片副标题均为清洗数据或数字派生，无原始 markdown 泄漏面。
+
+### 3. 单测（原始 JSON 文本断言，167 → 168 条全绿）
+
+- `PanelSnapshotTest` 6 → **7 条**：新增 `rawJsonTextExplicitlyContainsAllHostRequiredKeys`：
+  - 直接断言**序列化字符串**（不是 decode 后对象）以 `{"protocolMajor":1,` 开头、`protocolMajor` 不是字符串 / null；
+  - 原始文本逐项包含 `"protocolMajor":1`、`"snapshotId":"howtocooktv-grid-20261218"`、`"template":"media_grid"`、`"title":"今天吃什么"`、`"privacy":"personal"`、`"ttlSeconds":60`、`"items":[`、`"id":"tonight"`、`"activity":"com.yexingyu.howtocook.tv/.MainActivity"`、`"actionId":"howtocooktv://tonight"`、`"showCaption":true`、`"group":"分类"`、`"group":"快捷入口"`；
+  - 「必需 key 集合 ⊆ 实际 JSON key 集合」：用 `Json.parseToJsonElement` 取 `root.keys` 与每个 item 的 `keys` 比对（不经 `PanelSnapshot` 反序列化，避免默认值补全掩盖缺字段）；
+  - `hostContractViolations(text)` 为空；`media_row` 回落与静态兜底快照同样以 `{"protocolMajor":1,` 开头；
+  - 反例：把 `"protocolMajor":1,` 从文本删掉（复现旧行为）→ 自检必报违规；删掉 `activity` 但保留 `actionId` → 自检必报违规。
+  - 同测试把真实原始 JSON 打到 JUnit system-out，抽取脱敏后存 `verify/v030-smoke/repro-protocolMajor-fixed.txt`（2913 B，`startsWith_protocolMajor_1=True`、`hostContractViolations=[]`）。
+- `CookingStepsTest.summaryTruncatesToMaxChars` 增补摘要 `stripMarkdown` 断言（`[米饭](../../staple/米饭/米饭.md) 一碗` → `米饭 一碗`、`**米饭** 一碗`、链接 + 强调组合）。
+
+### 4. 重建与归档（versionCode 12 / 0.3.0 不变）
+
+- `:app:testDebugUnitTest` → **168 条全绿**（0 failures / 0 errors）；`:app:assembleDebug` + `:app:assembleRelease` → `BUILD SUCCESSFUL`（离线 / no-daemon / in-process；主代码既有 4 条警告不变）。
+- 覆盖归档（`C:\ks02\github-apk-sources\02-apks\`）：
+  - **`HowToCookTV_v0.3.0-release.apk`**：34,234,303 B，SHA-256 `72b86e3b6e57b426b0d8f552e6fd6792e106688614a5a65c55591813f7a01877`（vc12 / 0.3.0；签名 `07d651df…62fc7`；apksigner verify 通过；release manifest 无 `usesCleartextTraffic`；dex 含 `HowToCookTV/0.3.0`、`hostContractViolations`、`protocolMajor`，无 `10.192.` / `releases/latest` / 测试菜）；
+  - **`HowToCookTV_v0.3.0-debug.apk`**：35,796,365 B，SHA-256 `84551fe3b67600bfdc24bbed254eba15f0885ffe6aadd468d0f838c5b5a3a33d`（vc12 / 0.3.0；debug cleartext 保留；zip CRC 校验通过；相较上一版 debug 包 +137 KB 来自 dex 重新打包的 zip 对齐 / padding，代码实际增量 dex 未压缩 +6.4 KB）。
+- 未动核对：`recipes.json` sha256 `7b650fe7…c611`、`attribution.json` `f35ea086…`、`menu-pack.json` `206d53d7…`、`search-index.json` `053bf86c…` 与上一版 0.3.0 一致；
+  covers 748 文件与 0.2.9 逐字节相同；debug / release 的 754 个 app assets 完全一致；APK assets 内测试菜关键字 0 命中。
+- 未解决：真机 / 主盒面板复验待 W5（修复后焦点落到图标应变 9 卡面板）；其余同 v0.3.0 一节（外部 menu-pack.zip 未重打、export.py 未改、换图未做、源数据瑕疵）。未 git、未操作盒子。

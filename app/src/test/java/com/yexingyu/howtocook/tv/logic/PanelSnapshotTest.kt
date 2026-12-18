@@ -2,6 +2,9 @@ package com.yexingyu.howtocook.tv.logic
 
 import com.yexingyu.howtocook.tv.data.RecipeRepositoryTest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -166,6 +169,84 @@ class PanelSnapshotTest {
             .listFiles { f -> f.isFile && f.extension == "webp" } ?: emptyArray()
         assertEquals(374, covers.size)
         assertTrue(covers.all { it.length() <= 2L * 1024 * 1024 })
+    }
+
+    /**
+     * P0（v0.3.0）：宿主 `HomeContentModel.parse` 用 `org.json` 的 `get()` 读 `protocolMajor` 等必需字段，
+     * 缺任一键即 `JSONException` → `invalidSnapshot` → 面板空白。这里断言**原始 JSON 文本**（不是 decode 后对象——
+     * decode 会用 data class 默认值补出 protocolMajor=1，掩盖字段被 encodeDefaults=false 省略的问题）。
+     */
+    @Test
+    fun rawJsonTextExplicitlyContainsAllHostRequiredKeys() {
+        val text = PanelSnapshotBuilder.build(richInputs(), mediaGridSupported = true)
+        // 冒烟证据：把真实构建出的原始 JSON 打印到 JUnit system-out（verify/v030-smoke/repro-protocolMajor-fixed.txt 从测试报告抽取）
+        println("[PanelSnapshotTest] raw-json(media_grid)=" + text)
+        // 1) 原始文本开头就是显式 protocolMajor:1（JSON 数字，不是字符串 / null）
+        assertTrue("原始 JSON 应以 {\"protocolMajor\":1, 开头：${text.take(90)}", text.startsWith("{\"protocolMajor\":1,"))
+        assertFalse("protocolMajor 不能是字符串", text.contains("\"protocolMajor\":\""))
+        assertFalse("protocolMajor 不能是 null", text.contains("\"protocolMajor\":null"))
+        // 2) 宿主必读字段全部以原始文本形式出现
+        for (fragment in listOf(
+            "\"protocolMajor\":1",
+            "\"snapshotId\":\"howtocooktv-grid-20261218\"",
+            "\"template\":\"media_grid\"",
+            "\"title\":\"今天吃什么\"",
+            "\"privacy\":\"personal\"",
+            "\"ttlSeconds\":60",
+            "\"items\":[",
+            "\"id\":\"tonight\"",
+            "\"title\":\"可乐鸡翅\"",
+            "\"activity\":\"com.yexingyu.howtocook.tv/.MainActivity\"",
+            "\"actionId\":\"howtocooktv://tonight\"",
+            "\"showCaption\":true",
+            "\"group\":\"分类\"",
+            "\"group\":\"快捷入口\"",
+        )) {
+            assertTrue("原始 JSON 文本必须包含 $fragment", text.contains(fragment))
+        }
+        // 3) 「必需 key 集合 ⊆ 实际 JSON key 集合」：解析成 JsonObject 比对（不经 PanelSnapshot 反序列化）
+        val root = Json.parseToJsonElement(text).jsonObject
+        assertTrue(
+            "顶层必需 key 缺失：${PanelSnapshotBuilder.REQUIRED_ROOT_KEYS - root.keys}",
+            root.keys.containsAll(PanelSnapshotBuilder.REQUIRED_ROOT_KEYS),
+        )
+        assertEquals("1", root.getValue("protocolMajor").jsonPrimitive.content)
+        assertFalse("protocolMajor 必须是 JSON 整数", root.getValue("protocolMajor").jsonPrimitive.isString)
+        assertEquals(60, root.getValue("ttlSeconds").jsonPrimitive.content.toInt())
+        val items = root.getValue("items").jsonArray
+        assertEquals(9, items.size)
+        items.forEachIndexed { i, el ->
+            val obj = el.jsonObject
+            assertTrue(
+                "item[$i] 缺必需 key：${PanelSnapshotBuilder.REQUIRED_ITEM_KEYS - obj.keys}",
+                obj.keys.containsAll(PanelSnapshotBuilder.REQUIRED_ITEM_KEYS),
+            )
+            val actionId = obj["actionId"]?.jsonPrimitive?.content.orEmpty()
+            if (actionId.isNotEmpty()) {
+                assertTrue("item[$i] actionId 非空时必须有 activity", !obj["activity"]?.jsonPrimitive?.content.isNullOrEmpty())
+            }
+        }
+        // 4) 宿主契约自检：0 违规；文本内不含 null（可空字段直接省略）
+        assertEquals(emptyList<String>(), PanelSnapshotBuilder.hostContractViolations(text))
+        assertFalse(text.contains("null"))
+
+        // 5) media_row 回落与静态兜底同样显式带 protocolMajor:1
+        val row = PanelSnapshotBuilder.build(richInputs(), mediaGridSupported = false)
+        assertTrue(row.startsWith("{\"protocolMajor\":1,"))
+        assertTrue(row.contains("\"template\":\"media_row\""))
+        assertEquals(emptyList<String>(), PanelSnapshotBuilder.hostContractViolations(row))
+        val fallback = PanelSnapshotBuilder.fallback(20261218, activity, mediaGridSupported = true)
+        assertTrue(fallback.startsWith("{\"protocolMajor\":1,"))
+        assertTrue(fallback.contains("\"snapshotId\":\"howtocooktv-grid-20261218\""))
+        assertEquals(emptyList<String>(), PanelSnapshotBuilder.hostContractViolations(fallback))
+
+        // 6) 反例：把 protocolMajor 从原始文本里删掉（复现 W5 的旧行为）→ 自检必须抓出，证明检查的是原始文本
+        val broken = text.replace("\"protocolMajor\":1,", "")
+        assertFalse("旧行为（缺 protocolMajor）应被自检拒绝", PanelSnapshotBuilder.hostContractViolations(broken).isEmpty())
+        assertTrue(PanelSnapshotBuilder.hostContractViolations(broken).any { it.contains("protocolMajor") })
+        // 反例：actionId 非空但缺 activity → 宿主会拒绝（action without activity）
+        val brokenAction = text.replace("\"activity\":\"com.yexingyu.howtocook.tv/.MainActivity\",", "")
+        assertTrue(PanelSnapshotBuilder.hostContractViolations(brokenAction).isNotEmpty())
     }
 
     @Test

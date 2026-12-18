@@ -84,9 +84,13 @@ object CookingSteps {
         }
     }
 
-    /** 相邻步骤按钮上的摘要（截断到 [maxChars] 个字符）。 */
+    /**
+     * 相邻步骤按钮上的摘要（截断到 [maxChars] 个字符）。
+     * 0.3.0：先过 `StepHighlighter.stripMarkdown`——清洗后的内置数据已是纯文本，这里再兜底旧外部数据包
+     * （避免「上一步预览」出现 `[米饭](../../staple/米饭.md)` / `**…**` 这类原始 Markdown）。
+     */
     fun summary(text: String, maxChars: Int = 12): String {
-        val clean = text.replace(Regex("\\s+"), " ").trim()
+        val clean = StepHighlighter.stripMarkdown(text).replace(Regex("\\s+"), " ").trim()
         if (clean.isEmpty()) return ""
         return if (clean.length <= maxChars) clean else clean.take(maxChars) + "…"
     }

@@ -3,6 +3,9 @@ package com.yexingyu.howtocook.tv.logic
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * GenTV GHCP 1 快照模型（纯 Kotlin，可单测；0.2.8 起）。
@@ -104,8 +107,29 @@ object PanelSnapshotBuilder {
     private const val MAX_IMAGE = 1024
     private const val MAX_ACTIVITY = 240
 
+    /**
+     * 宿主（GenTV `com.gentv.tv.HomeContentModel.parse`）用 `org.json` 的 `get()` 逐项必读的顶层字段：
+     * `protocolMajor`(int，必须 1) / `snapshotId` / `template` / `title` / `privacy` / `ttlSeconds`(int 1..300) / `items`(array)。
+     * 缺任一键 → `JSONException` → `invalidSnapshot` → 宿主静默不渲染（面板区域空白）。
+     * P0（v0.3.0）：`encodeDefaults=false` 曾把默认值 1 的 `protocolMajor` 省略，导致快照整体被宿主拒收。
+     */
+    val REQUIRED_ROOT_KEYS: List<String> = listOf(
+        "protocolMajor",
+        "snapshotId",
+        "template",
+        "title",
+        "privacy",
+        "ttlSeconds",
+        "items",
+    )
+
+    /** 宿主逐项必读的 item 字段（`activity` / `actionId` 可缺，但 `actionId` 非空时 `activity` 必填）。 */
+    val REQUIRED_ITEM_KEYS: List<String> = listOf("id", "title")
+
     private val json = Json {
-        encodeDefaults = false
+        // P0 修复：必须显式编码默认值——protocolMajor 的默认值 = 1，若省略，宿主 integer(root,"protocolMajor",1,1) 直接 JSONException。
+        encodeDefaults = true
+        // 可空字段为 null 时不落入 JSON（宿主对可选字段用 has()/opt()，缺省即默认值；保持快照紧凑）
         explicitNulls = false
         ignoreUnknownKeys = true
     }
@@ -128,7 +152,68 @@ object PanelSnapshotBuilder {
         val text = json.encodeToString(PanelSnapshot.serializer(), snapshot)
         val bytes = text.toByteArray(Charsets.UTF_8).size
         require(bytes <= MAX_BYTES) { "panel snapshot too large: $bytes > $MAX_BYTES" }
+        // 发送前按宿主 HomeContentModel.parse 的字段契约自检原始 JSON 文本（缺 protocolMajor 等必需 key 直接失败，不静默发坏快照）
+        val violations = hostContractViolations(text)
+        require(violations.isEmpty()) { "panel snapshot violates host contract: $violations" }
         return text
+    }
+
+    /**
+     * 对照 GenTV 宿主 `HomeContentModel.parse` 对**原始 JSON 文本**做字段契约自检，返回违规列表（空 = 宿主可解析）。
+     * 单测同时直接断言文本里出现 `"protocolMajor":1` 等必需 key（decode 会补默认值，不能只测 decode）。
+     */
+    fun hostContractViolations(text: String): List<String> {
+        val problems = ArrayList<String>()
+        val root = runCatching { Json.parseToJsonElement(text) }.getOrNull() as? JsonObject
+            ?: return listOf("root is not a JSON object")
+        for (key in REQUIRED_ROOT_KEYS) {
+            if (key !in root) problems += "missing root key: $key"
+        }
+        val major = root["protocolMajor"] as? JsonPrimitive
+        if (major == null || major.isString || major.content != "1") {
+            problems += "protocolMajor must be integer 1 (got ${root["protocolMajor"]})"
+        }
+        val ttl = (root["ttlSeconds"] as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toIntOrNull()
+        if (ttl == null || ttl !in 1..300) problems += "ttlSeconds must be integer in 1..300"
+        val template = (root["template"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        val snapshotId = (root["snapshotId"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        val title = (root["title"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        val privacy = (root["privacy"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        if (snapshotId.isNullOrBlank() || snapshotId.length > 80) problems += "snapshotId invalid"
+        if (title.isNullOrBlank() || title.length > 80) problems += "title invalid"
+        if (privacy != "public" && privacy != "personal") problems += "privacy invalid"
+        if (template != PanelProtocol.TEMPLATE_MEDIA_GRID && template != PanelProtocol.TEMPLATE_MEDIA_ROW) {
+            problems += "template invalid: $template"
+        }
+        val items = root["items"] as? JsonArray
+        if (items == null) {
+            problems += "items missing or not array"
+            return problems
+        }
+        val maxItems = if (template == PanelProtocol.TEMPLATE_MEDIA_GRID) MAX_ITEMS else 6
+        if (items.size > maxItems) problems += "too many items: ${items.size} > $maxItems"
+        val ids = HashSet<String>()
+        items.forEachIndexed { index, el ->
+            val item = el as? JsonObject
+            if (item == null) {
+                problems += "item[$index] not an object"
+                return@forEachIndexed
+            }
+            for (key in REQUIRED_ITEM_KEYS) if (key !in item) problems += "item[$index] missing $key"
+            val id = (item["id"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
+            if (id.isBlank()) problems += "item[$index] blank id"
+            if (!ids.add(id)) problems += "duplicate item id: $id"
+            val itemTitle = (item["title"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
+            if (itemTitle.isBlank()) problems += "item[$index] blank title"
+            val actionId = (item["actionId"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
+            val activity = (item["activity"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
+            if (actionId.isNotEmpty() && activity.isEmpty()) problems += "item[$index] actionId without activity"
+            val image = (item["image"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+            if (!image.isNullOrEmpty() && !image.startsWith("content://") && !image.startsWith("android.resource://")) {
+                problems += "item[$index] image scheme invalid"
+            }
+        }
+        return problems
     }
 
     /** 构建失败时的兜底：无本地数据、无封面提示（9 张静态兜底卡，仍是合法快照）。 */

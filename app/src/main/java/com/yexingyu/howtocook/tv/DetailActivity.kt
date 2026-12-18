@@ -155,7 +155,8 @@ class DetailActivity : TvActivity() {
         }
         heroRight.addView(meta, linearParams(top = 2f))
         if (recipe.summary.isNotBlank()) {
-            val summary = textView(recipe.summary, 10.5f, color(R.color.on_surface_variant)).apply {
+            // 兜底旧外部数据包：展示前统一 stripMarkdown（内置数据 0.3.0 已清洗为纯文本）
+            val summary = textView(StepHighlighter.stripMarkdown(recipe.summary), 10.5f, color(R.color.on_surface_variant)).apply {
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
             }

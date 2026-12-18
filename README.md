@@ -405,6 +405,8 @@ pack-v3.zip
 5. **测试菜护栏**：新增 `data/AssetGuardrailTest` **3 条**（扫描 `app/src/main/assets`：374 条 / 374 has-cover / 占位 0 / 卡片封面 374 / full 374 / 全 WebP / `testkitchen|Adonis|Golden Sunrise|测试菜|sample:true` 0 命中 / uid·slug·name·id 唯一 / 无夹具混入 `pack-fixture`·`menu-pack.zip` / 内置包 `builtin-v1` v3 374 / search-index 374 对应 / `attribution.json` 546 张许可齐全）；并实际运行 W2 工具：`guardrail_scan.py --target app/src/main/assets` → **PASS (16/16)**（`verify/v030-merge/guardrail-assets.txt`）；`clean_content.py assert` 对 W2 原始 cleaned 对清洗前备份 → **31/31 通过**（`assert-cleaned-vs-backup.txt`）；合入后 assets 与 cleaned 的差异仅为 WP4.4 字段 / `searchText` 重建 / unknown (web) 作者标注，故 W2 的 D7（结构 drift）在 merged 上不适用（记录 `assert-after-merge.txt`）。
 6. **构建与归档**：`versionCode=12` / `versionName="0.3.0"`；离线 `:app:testDebugUnitTest`（**167 条全绿**）、`:app:assembleDebug`、`:app:assembleRelease` 全过；release `BuildConfig.java` = `VERSION_CODE=12` / `0.3.0` / 固定 tag `menu-packs` URL；release manifest **无 `usesCleartextTraffic`**，`howtocooktv` scheme / GHCP meta-data / `BIND_CONTENT` service / `PanelCoverProvider` 保留；签名 `07d651df…62fc7`；covers 748 文件（374 卡片 + 374 大图）与 0.2.9 逐字节相同，data 下 6 个 JSON；release dex 无 `10.192.` / `releases/latest` / 测试菜关键字，含 `HowToCookTV/0.3.0` 与 `menu-packs/pack-manifest.json`。
 7. **未做 / 留给下一棒**：未改 `export/scripts/export.py`（源头修复建议见 `out/export-py-notes.md`；本轮用工程侧合入脚本 + 护栏）；外部 `menu-pack.zip` 与 `pack-manifest.json`（目前 v3 为未清洗数据）需 W1/W2 重打并重算 sha256/size；`image-audit.md` 的换图清单未动；源数据瑕疵（4 篇空 `summary`、13 对重复步骤正文、纯图片附加内容丢弃后的引导句）保留；主盒截图 / 真机复验待协调者安排。
+8. **P0 修复（v0.3.0 重建，versionCode 仍 12）**：W5 冒烟发现 GHCP 快照被宿主拒收（`invalidSnapshot` → 面板空白），根因是 `PanelSnapshotBuilder` 的 `Json { encodeDefaults = false }` 把默认值 `1` 的 `protocolMajor` 省略；宿主 `HomeContentModel.parse` 用 `org.json` 的 `get()` 读 `protocolMajor` 等必读字段，缺 key 即 `JSONException`。修复：`encodeDefaults = true`（保持 `explicitNulls = false`）+ `REQUIRED_ROOT_KEYS` / `REQUIRED_ITEM_KEYS` 常量 + 发送前 `hostContractViolations(text)` 原始文本自检（`build()` 里 `require` 零违规）；`PanelSnapshotTest` 新增 `rawJsonTextExplicitlyContainsAllHostRequiredKeys`（断言原始文本以 `{"protocolMajor":1,` 开头、逐项含 `snapshotId/template/title/privacy/ttlSeconds/items/id/title/activity/actionId`、必需 key 集合 ⊆ JSON key 集合、反例删键被自检拒绝）；
+   顺手把 `CookingSteps.summary`（上一步 / 下一步预览）、首页 Hero 简介、详情页简介都过 `StepHighlighter.stripMarkdown` 兜底旧外部数据包（W5 见到的 continue 页 `[米饭](…)` 在 0.3.0 清洗数据下已不存在，再补一层保险）；证据 `verify/v030-smoke/repro-protocolMajor-fixed.txt`；单测 167 → **168 条全绿**；重建后 `02-apks` 两份 APK 已覆盖（见上），374 菜单 / 748 封面文件 / attribution.json（sha `f35ea086…`）/ recipes.json（sha `7b650fe7…`）均未动、测试菜 0。
 
 ## 目录结构
 
@@ -511,7 +513,7 @@ pack-v3.zip
                 └── logic/{BatchWindowTest,GridNavigationTest,SearchLogicTest,CookingStepsTest,StepHighlighterTest,
                            RecipeFiltersTest,TonightPickerTest,RecipeMetaTest,DeepLinksTest,PanelProtocolTest,PanelSnapshotTest,
                            LicenseSummaryTest}.kt
-                                                                # 4+4+10+9+7+4+4+5+6+4+6+5 条
+                                                                # 4+4+10+9+7+4+4+5+6+4+7+5 条
                                                                 # CookingStepsTest：展平 / 分段编号 StepCopy / 374 道 tag 正则 / 计时器
                                                                 # LicenseSummaryTest：许可分组映射 / 统计快照 / 署名文案 / 关于页行 / 合成样本
                                                                 # SearchLogicTest：键盘布局 / 方向键边界 / 输入缓冲 / BACK 策略（含 zoneFor）/ 首字母·全拼·精确命中与排序 / 「原料」小标
@@ -519,6 +521,7 @@ pack-v3.zip
                                                                 # DeepLinksTest：全部深链路由 + catalog + 别名 + 编码 + 兜底 + 日期种子
                                                                 # PanelProtocolTest：协议校验 + 无 UID / 宿主包名检查 + Manifest 声明
                                                                 # PanelSnapshotTest：9 卡 v2 / 全部菜谱 / 两组 group / ≤65536 B / ttl 60 / media_row / 兜底 / 清洗 / 封面 URI
+                                                                #   + 原始 JSON 文本必含 protocolMajor:1 等宿主必需 key（encodeDefaults=true，P0 修复回归）
 ```
 
 ## 构建与测试
@@ -533,7 +536,7 @@ set ANDROID_HOME=C:\Android\sdk
 gradlew.bat --no-daemon --console=plain --offline -Pkotlin.incremental=false ^
   -Pkotlin.compiler.execution.strategy=in-process :app:assembleDebug > build-logs\assembleDebug.log 2>&1
 
-:: 单测（当前 167 条）
+:: 单测（当前 168 条）
 gradlew.bat --no-daemon --console=plain --offline -Pkotlin.incremental=false ^
   -Pkotlin.compiler.execution.strategy=in-process :app:testDebugUnitTest > build-logs\testDebugUnitTest.log 2>&1
 ```
@@ -541,7 +544,7 @@ gradlew.bat --no-daemon --console=plain --offline -Pkotlin.incremental=false ^
 > 日志重定向建议用 `cmd /c "... > log 2>&1"`：PowerShell 的 `*>` 写 UTF-16LE 且会按控制台宽度折行，读编译错误时会断行。
 
 产物：`app/build/outputs/apk/debug/app-debug.apk`、`app/build/outputs/apk/release/app-release.apk`。
-本轮归档：`C:\ks02\github-apk-sources\02-apks\HowToCookTV_v0.3.0-release.apk`（versionCode 12 / 0.3.0，**34,232,959 B**，SHA-256 `8ff84bf4eab4ef3a47a140801a1d2bc90ade44324f9a822b9b96167b6f0826f1`；W2 清洗 + 分段编号 + 来源许可 + 估算标注；固定 tag `menu-packs` URL、无明文、无测试菜）与 `HowToCookTV_v0.3.0-debug.apk`（**35,659,448 B**，SHA-256 `d7e11d8dfb80472b7d4549d17e8cf8e2dce02bd43184ab83e87660cebb484964`）；v0.2.9（`HowToCookTV_v0.2.9-debug.apk`，35,753,111 B，SHA-256 `88ebed19…e38e`；W4 UI 整改）、v0.2.8（35,755,080 B，SHA-256 `5fd95830…a2a73`；GHCP 面板 + 深链）、v0.2.7（**35,579,189 B**，SHA-256 `eec94492…53da4`）、v0.2.6（35,569,303 B，`0c9e91fe…1fecab`）、v0.2.5（35,562,944 B，`be59acd2…c306f`）、v0.2.4（35,681,736 B，`56e0e1a2…5ab92`）与 v0.2.3 / v0.2.2 / v0.2.1 / v0.2.0 保留作对照。
+本轮归档（v0.3.0 含 P0 修复重建）：`C:\ks02\github-apk-sources\02-apks\HowToCookTV_v0.3.0-release.apk`（versionCode 12 / 0.3.0，**34,234,303 B**，SHA-256 `72b86e3b6e57b426b0d8f552e6fd6792e106688614a5a65c55591813f7a01877`；W2 清洗 + 分段编号 + 来源许可 + 估算标注 + GHCP 快照显式 `protocolMajor:1`；固定 tag `menu-packs` URL、无明文、无测试菜）与 `HowToCookTV_v0.3.0-debug.apk`（**35,796,365 B**，SHA-256 `84551fe3b67600bfdc24bbed254eba15f0885ffe6aadd468d0f838c5b5a3a33d`）；v0.2.9（`HowToCookTV_v0.2.9-debug.apk`，35,753,111 B，SHA-256 `88ebed19…e38e`；W4 UI 整改）、v0.2.8（35,755,080 B，SHA-256 `5fd95830…a2a73`；GHCP 面板 + 深链）、v0.2.7（**35,579,189 B**，SHA-256 `eec94492…53da4`）、v0.2.6（35,569,303 B，`0c9e91fe…1fecab`）、v0.2.5（35,562,944 B，`be59acd2…c306f`）、v0.2.4（35,681,736 B，`56e0e1a2…5ab92`）与 v0.2.3 / v0.2.2 / v0.2.1 / v0.2.0 保留作对照。
 
 ## 签名
 

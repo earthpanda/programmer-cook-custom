@@ -26,6 +26,7 @@ import com.yexingyu.howtocook.tv.logic.DeepLinks
 import com.yexingyu.howtocook.tv.logic.PanelProtocol
 import com.yexingyu.howtocook.tv.logic.RecipeFilters
 import com.yexingyu.howtocook.tv.logic.RecipeMeta
+import com.yexingyu.howtocook.tv.logic.StepHighlighter
 import com.yexingyu.howtocook.tv.logic.TonightPicker
 import com.yexingyu.howtocook.tv.ui.FocusableCardView
 import com.yexingyu.howtocook.tv.ui.RecipeCardView
@@ -570,8 +571,9 @@ class MainActivity : TvActivity() {
         heroMeta.text = buildString {
             append(RecipeMeta.metaLine(recipe)).append(" · ").append(recipe.categoryName)
         }
-        // 去掉「简介：」前缀并允许 2 行，避免单行截断丢信息（H3）
-        heroSummary.text = recipe.summary.ifBlank { recipe.categoryName }
+        // 去掉「简介：」前缀并允许 2 行，避免单行截断丢信息（H3）；
+        // 清洗后的内置数据已是纯文本，这里再过 stripMarkdown 兜底旧外部数据包的 Markdown 链接 / 强调（0.3.0）
+        heroSummary.text = StepHighlighter.stripMarkdown(recipe.summary).ifBlank { recipe.categoryName }
         heroCover.bind(recipe, palettes!!, full = true)
         heroStartBtn.setOnClickListener { startActivity(CookActivity.intent(this, recipe.id)) }
         heroShuffleBtn.setOnClickListener {
