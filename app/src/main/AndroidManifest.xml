@@ -4,6 +4,8 @@
     <!-- 菜单数据包更新检查（启动后台检查 + 手动检查；失败静默、离线跳过，离线菜谱不依赖网络） -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- App 自更新（v0.3.0）：下载 release APK 后调起系统安装器（需用户授权「安装未知应用」） -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- TV 设备无触摸屏；不强制 leanback 硬件，手机/平板也能装 -->
     <uses-feature
@@ -71,6 +73,17 @@
             android:name=".PanelCoverProvider"
             android:authorities="${applicationId}.covers"
             android:exported="true" />
+
+        <!-- App 自更新安装包共享 Provider（content://com.yexingyu.howtocook.tv.fileprovider/app_updates/<apk>，仅 cache/app-updates） -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/app_update_paths" />
+        </provider>
 
         <activity
             android:name=".CatalogActivity"

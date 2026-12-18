@@ -1661,3 +1661,77 @@ test：新增 `ui/UiComplianceTest.kt`（**10 条**）；`logic/RecipeFiltersTes
 - 未动核对：`recipes.json` sha256 `7b650fe7…c611`、`attribution.json` `f35ea086…`、`menu-pack.json` `206d53d7…`、`search-index.json` `053bf86c…` 与上一版 0.3.0 一致；
   covers 748 文件与 0.2.9 逐字节相同；debug / release 的 754 个 app assets 完全一致；APK assets 内测试菜关键字 0 命中。
 - 未解决：真机 / 主盒面板复验待 W5（修复后焦点落到图标应变 9 卡面板）；其余同 v0.3.0 一节（外部 menu-pack.zip 未重打、export.py 未改、换图未做、源数据瑕疵）。未 git、未操作盒子。
+
+---
+
+## v0.3.0 App 自更新「检查应用更新」（WP1.8–10，同名重建，versionCode 仍 12）
+
+> 依据：`release-plan-v030.md` §1.7（签名与 update.json）与 WP1 8–10。只读参考团队旧更新实现（KuaishouTV updater）后**自写自有命名**
+> `AppUpdate*` / `HowToCookAppUpdate`（工程内 `kuaishou|快手|lantern|dongpiandi` grep 0 命中，`AppUpdateTest` 固化）。
+> 与菜单数据包更新完全分离：菜单 = 固定 tag `menu-packs` 的 `pack-manifest.json`（日志 tag `HowToCookPack`）；
+> App = `releases/latest/download/update.json`（日志 tag `HowToCookAppUpdate`）。
+> **未 git、未操作盒子；测试夹具不进 assets。**
+
+### 1. 清单（`data/AppUpdate.kt` `AppUpdateConfig` / `AppUpdateRules`）
+
+- 地址：`https://github.com/yexingyu0319/howtocook-tv/releases/latest/download/update.json`（`AppUpdateConfig.DEFAULT_MANIFEST_URL`）；
+  `app/build.gradle.kts` 新增 `APP_UPDATE_MANIFEST_URL`（默认即该地址；`-Phowtocook.updateManifestUrl=...` 可覆盖，仅测试包）；
+  运行期可改 `AppUpdateConfig.manifestUrl` / `resetManifestUrl()`。
+- 六字段严格校验（`Json.parseToJsonElement` 手工逐字段，类型不符即拒，额外未知字段忽略）：
+  - `schemaVersion`：JSON 整数且 == 1（字符串 `"1"` / 2 / 缺失 → 「schemaVersion 不受支持 / 缺失」）；
+  - `versionCode`：JSON 正整数（0 / 负 / 字符串 / 小数 → 拒绝）；`versionCode > 当前 vc(12)` → `Available`，否则 `UpToDate`；
+  - `versionName`：1–32 位 `A-Za-z0-9._+-`；
+  - `apkUrl`：必须 `https://github.com/yexingyu0319/howtocook-tv/releases/download/<tag>/<file>.apk`（tag `[A-Za-z0-9][A-Za-z0-9._-]*`、文件名 `<name>.apk`，无 query/fragment/空白/控制字符/`..`）；
+  - `sha256`：64 位**小写**十六进制（大写 / 63/65 位 / 非 hex / 非字符串 → 拒绝）；
+  - `size`：JSON 整数，5 MB ≤ size ≤ 150 MB（真值字节；0/负/字符串/越界 → 拒绝）。
+- 错误文案：清单非法 → `Failed("应用更新清单无效：<字段原因>")`；HTTP 404 → `Failed("尚未发布应用更新清单（HTTP 404）")`；超时/DNS/连接/TLS → `Failed("网络请求失败（…）")`（复用 `PackNetworkErrors.shortReason` 归类）；结果文案 `summaryText`：`已是最新（当前 v0.3.0）` / `发现新版本 vX.Y.Z（当前 0.3.0）`。
+
+### 2. 镜像 / 4 段并行 / 低速换线路
+
+- `AppUpdateMirrors`：与 `PackMirrors` 同组（`gh-proxy.com` → `ghproxy.net` → `ghfast.top`，前缀式 `前缀 + 原地址`）；
+  `manifestCandidates` = 原地址优先 → 三条镜像（非 GitHub 地址只原地址）；`apkCandidates` = **镜像优先** → 原地址兜底。
+- `AppUpdateCoordinator`（纯 JVM，注入 fetch/now）：清单逐条尝试，连接 6s / 读取 12s，**总预算 25s**（按剩余预算收缩超时，剩余 < 500ms 跳过剩余线路）；每次失败写日志（URL + 异常链），最终失败写汇总（原因、主地址、已试线路数）；清单内容非法直接返回（不逐条重试）。
+- `AppUpdateDownloadCoordinator`（纯 JVM，注入单线路下载器）：**同一时刻只用一条线路**；该线路失败 / 低速 → 删半成品 → 换下一条镜像**从头重下**；全部失败 → `下载失败（原因）`；取消（`CancellationException`）直接上抛、不换线路。
+- `AppUpdateDownloadPlan`：`size ≥ 4 MB` 切 4 段（`chunk = ceil(size/4)`，闭区间连续无重叠；如 34,234,303 → `0-8558575` / `8558576-17117151` / `17117152-25675727` / `25675728-34234302`）；`< 4 MB` 单段；`Range: bytes=<start>-<end>`。
+- `AppUpdatePolicy`：低速 = 已跑 ≥6s 且平均速度 < 120 KB/s（`downloaded*1000/elapsed < 122880`）且距终点 > 512 KB；`speedKbPerSec` / `percent` / `nextCandidate`。
+- `data/AppUpdateDownloader.kt`（Android，JDK `HttpURLConnection`，无新依赖）：4 段并行（每段独立 `.partN` 文件 → 按序合并为 `howtocooktv-<vc>.apk`）；进度回调 ~200ms 节流（已下 / 总 / KB/s）；低速看门狗每 250ms 检查并断开连接（`LOW_SPEED`）；HTTP 200 忽略 Range → `RANGE_UNSUPPORTED` 换线路；分块长度/大小不符 → `INCOMPLETE`；`AppUpdateDownloadSession.cancel()` 立即断开连接并标记取消（`CancellationException`），`onDestroy` 时取消进行中的下载。
+
+### 3. 安装前校验 / 安装跳转
+
+- `AppUpdateVerifyRules`（纯）：`checkFile`（size 必须等于清单真值；sha256 一致）；`checkIdentity`：包名 == 已安装应用、安装包 versionCode == 清单且 > 当前、`minSdk ≤ 设备 SDK`、签名非空且包含团队证书 `07d651dfa63af6685b515fd1ac8a048a0d80b39d67328bfa03ed9d9696e62fc7` 且与当前应用签名一致。
+- `data/AppUpdateVerifier.kt`：`getPackageInfo` / `getPackageArchiveInfo`（API 28+ `GET_SIGNING_CERTIFICATES`，26–27 回退 `GET_SIGNATURES`）→ `ApkIdentity` → 规则比对；失败给明确中文原因。
+- `data/AppUpdateInstaller.kt`：`FileProvider`（`androidx.core.content.FileProvider`，authority `${applicationId}.fileprovider` = `com.yexingyu.howtocook.tv.fileprovider`，`res/xml/app_update_paths.xml` 仅 `<cache-path name="app_updates" path="app-updates/">`）→ 未授权 `canRequestPackageInstalls()` → `Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES`（返回 `NeedPermission`，设置页提示后跳系统页，授权回来点「重试」）→ 已授权 `ACTION_VIEW` + MIME `application/vnd.android.package-archive` + `FLAG_GRANT_READ_URI_PERMISSION | FLAG_ACTIVITY_NEW_TASK`（无 Activity 受理时退回 `ACTION_INSTALL_PACKAGE`）。
+- `AndroidManifest.xml`：新增 `REQUEST_INSTALL_PACKAGES` 与 FileProvider（`exported=false` + `grantUriPermissions=true` + meta-data `android.support.FILE_PROVIDER_PATHS=@xml/app_update_paths`）。
+- `AppUpdateClient.kt`（root）：`currentVersionLabel()` = `v0.3.0 (12)`；`check()` / `download(manifest, onProgress)`（下载到 `cacheDir/app-updates/howtocooktv-<vc>.apk`，先清旧包）/ `cancelDownload()` / `verify(file, manifest)` / `install(file)` / `openUnknownSourcesSettings()`；`HowToCookApplication.appUpdateClient`。
+
+### 4. 设置页「更新」组（保留 W4 5 分组与焦点顺序）
+
+- 新增两行：`应用版本` → `v0.3.0 (12)`；`应用更新` → 状态（`尚未检查` / `正在检查应用更新…` / `已是最新（当前 v0.3.0）` / `发现新版本 vX.Y.Z（当前 0.3.0）` / 失败原因 / `正在下载 43% · 1234 KB/s` / `正在校验安装包…` / `已校验并调起系统安装器（gh-proxy.com 线路）· 安装完成后重新打开应用` / `需要允许「安装未知应用」后重试` / `已取消下载` / `已推迟 vX.Y.Z 的更新提示`）。
+- 按钮行：spinner + `[检查应用更新]`（进行中禁用 + `正在检查…` / `正在下载…` / `正在校验…`；失败变 `重试`）+ 下载中显示 `[取消下载]` 并自动聚焦。
+- 确认弹窗：`发现新版本 vX.Y.Z（当前 0.3.0）` + `[更新] [稍后]`；更新流程：确认 → 下载（百分比 + 速度 + 取消）→ 校验 → 安装跳转 / 未知来源授权页 → Toast 提示。
+- 与菜单数据包更新各用独立状态变量（`app*` vs `busyStatus/busyButtonLabel/updateFailed`）；初始焦点仍是 `检查菜单更新`；焦点链：返回 ↓ → 检查菜单更新 ↓ → 检查应用更新（下载中 `↔ 取消下载`，`取消下载` ↓ 同下一项）↓ → 回滚（如有）→ 清空最近 → 清空收藏。
+- 离线 / 无网：检查返回「网络请求失败（域名解析失败 / 无法连接服务器 …）」写状态行 + Toast，不崩；下载中线路全失败给 `下载失败（…）` 并可重试。
+
+### 5. 单测（168 → 185 条全绿）
+
+- 新增 `data/AppUpdateTest` **17 条**：配置常量与 URL 覆盖；合法清单 Available / 同旧版本 UpToDate / 额外字段忽略；坏 schema（2 / 缺失 / 字符串）与非 JSON；坏 versionCode（空 / 0 / 负 / 字符串 / 小数）与 versionName（空 / 空格 / 中文 / 超长 / 非字符串）；apkUrl 12 种越界（http / 他仓 / 他主 / query / fragment / 非 apk / 多级路径 / `..` / 空 tag / 非 GitHub）与合法样例；sha256（空 / 63 / 65 / 大写 / 非 hex / 非字符串）与 size（空 / 字符串 / 0 / 负 / 5MB-1 / 150MB+1 / 小数）+ 边界 5MB / 150MB 合法；镜像派生与顺序（清单原地址优先、APK 镜像优先、非 GitHub 只原地址、线路名）；4 段规划（连续/无重叠/和==size/`Range` 头/阈值 4MB/单段/0 与负）；低速策略（6s 窗、120KB/s 边界 737,280 vs 737,279、512KB 终段保护、速度/百分比/下一线路）；检查协调器镜像回退（超时 6000/12000）、全 404 文案 + 4 条线路日志 + 汇总、超时/DNS 归类、非法清单不重试、25s 预算收缩（6000/12000 → 5000/5000 → 跳过）；下载协调器低速换镜像成功（gh-proxy → ghproxy.net，日志含「切换下一条线路从头重下」）、全失败 `下载失败（HTTP 404）` 且试满 4 条不留半成品、取消不换线路；校验规则（size / SHA-256 / 包名 / 版本号与清单不一致 / 不高于当前 / minSdk / 无签名 / 证书不受信任 / 与当前应用不一致 / 全部通过）；Manifest/BuildConfig/provider_paths/品牌词 0 命中/设置页双入口区分。
+- 合计 **185 条全绿**（0 failures / 0 errors）；主代码仅既有 4 条警告（新增 0；`ACTION_INSTALL_PACKAGE` 的 API 35 弃用已 `@Suppress("DEPRECATION")`）。
+
+### 6. 构建与归档（versionCode 12 / 0.3.0 不变）
+
+- `:app:testDebugUnitTest`（185）+ `:app:assembleDebug` + `:app:assembleRelease` 全过（离线 / no-daemon / in-process）。
+- 覆盖归档（`C:\ks02\github-apk-sources\02-apks\`）：
+  - **`HowToCookTV_v0.3.0-release.apk`**：**34,268,876 B**，SHA-256 `bac7afe1e2a028cf651502baed5da36c687b3054d4af50cb6214c354b8adc105`
+    （vc12 / 0.3.0；签名 `07d651df…62fc7`；apksigner verify 通过；release manifest 无 `usesCleartextTraffic`；权限 = INTERNET / ACCESS_NETWORK_STATE / **REQUEST_INSTALL_PACKAGES**（+ androidx 动态接收器权限）；
+    `FileProvider` authority `com.yexingyu.howtocook.tv.fileprovider`、`grantUriPermissions=true`、meta-data `android.support.FILE_PROVIDER_PATHS` → `xml/app_update_paths`（release 资源优化重命名 `res/Tm.xml`，内容 `cache-path name=app_updates path=app-updates/`）；
+    dex：`releases/latest/download/update.json` 1、`releases/download/menu-packs/pack-manifest.json` 1、`releases/latest/download/pack-manifest` **0**、`HowToCookAppUpdate` 1、`app_update_paths` 1、`.fileprovider` 1、`AppUpdateVerifyRules` 3、`HowToCookTV/0.3.0` 1、`10.192.` **0**、`kuaishou/Kuaishou/dongpiandi/Lantern/testkitchen` **0**）；
+  - **`HowToCookTV_v0.3.0-debug.apk`**：**36,150,132 B**，SHA-256 `cecb4585f19edfc415e0f15eab4332e35270af83fcdb4445a2aa410ba29259f6`（vc12/0.3.0；debug cleartext 保留；`res/xml/app_update_paths.xml` 原路径存在，内容同上）。
+- BuildConfig（debug & release）：`VERSION_CODE=12` / `VERSION_NAME="0.3.0"` / `PACK_MANIFEST_URL=…/releases/download/menu-packs/pack-manifest.json` / `APP_UPDATE_MANIFEST_URL=…/releases/latest/download/update.json`（无内网 IP）。
+- 数据未动：`recipes.json` `7b650fe7…c611`、`attribution.json` `f35ea086…`、`menu-pack.json` `206d53d7…`（v3 / 374）、`search-index.json` `053bf86c…`；covers 748 文件与 0.2.9 逐字节相同；debug/release 的 754 个 app assets 完全一致；APK assets 测试菜关键字 0 命中。
+
+### 7. 未解决 / 待验证
+
+1. **真机自更新未实测**（按约定不操作盒子）：旧版（同包名同签名，如 0.2.8/0.3.0 前构建）→ 设置页「检查应用更新」→ 下载（4 段并行 + 速度）→ 校验 → 安装跳转 → 重开 `versionName=0.3.0`；「安装未知应用」授权页跳转与授权后重试；低速（<120 KB/s 6 秒）换镜像与镜像线路可达性（`gh-proxy.com` / `ghproxy.net` / `ghfast.top` 本机 PC 实测 gh-proxy 可达、ghfast 不通）。待 W5 主盒复验。
+2. **`update.json` 与 `v0.3.0` Release 未发布**（W1 负责）：`update.json` 的 `size`/`sha256` 必须与最终 `HowToCookTV_v0.3.0-release.apk` 真值一致（`versionCode=12`、`versionName="0.3.0"`、`apkUrl=…/releases/download/v0.3.0/<file>.apk`）；`/releases/latest` 必须指向 `v0.3.0`，`menu-packs` Release 必须 `make_latest=false`。
+3. **未做自动安装后重启**：安装完成后由系统安装器接管，App 不自动重启（提示用户重新打开应用）；如需自动化可用 `Intent.ACTION_PACKAGE_REPLACED` 广播（未接）。
+4. 其余同 v0.3.0 一节（外部 `menu-pack.zip` 未重打、`export.py` 未改、换图未做、源数据瑕疵）。

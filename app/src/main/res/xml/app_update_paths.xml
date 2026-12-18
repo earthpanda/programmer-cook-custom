@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- App 自更新安装包共享路径：仅暴露 cache/app-updates/ 下的下载文件（FileProvider authority=${applicationId}.fileprovider） -->
+<paths>
+    <cache-path
+        name="app_updates"
+        path="app-updates/" />
+</paths>

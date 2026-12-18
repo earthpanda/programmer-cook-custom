@@ -15,6 +15,13 @@ val packManifestUrl: String = (project.findProperty("howtocook.packManifestUrl")
     ?.takeIf { it.isNotEmpty() }
     ?: "https://github.com/yexingyu0319/howtocook-tv/releases/download/menu-packs/pack-manifest.json"
 
+// App 自更新清单地址（v0.3.0）：固定 releases/latest/download/update.json（与菜单数据包固定 tag menu-packs 分离）；
+// 可用 -Phowtocook.updateManifestUrl=... 覆盖（仅测试 / 内网联调；官方构建不带该属性）。
+val updateManifestUrl: String = (project.findProperty("howtocook.updateManifestUrl") as String?)
+    ?.trim()
+    ?.takeIf { it.isNotEmpty() }
+    ?: "https://github.com/yexingyu0319/howtocook-tv/releases/latest/download/update.json"
+
 android {
     namespace = "com.yexingyu.howtocook.tv"
     compileSdk = 37
@@ -26,6 +33,7 @@ android {
         versionCode = 12
         versionName = "0.3.0"
         buildConfigField("String", "PACK_MANIFEST_URL", "\"$packManifestUrl\"")
+        buildConfigField("String", "APP_UPDATE_MANIFEST_URL", "\"$updateManifestUrl\"")
     }
 
     signingConfigs {

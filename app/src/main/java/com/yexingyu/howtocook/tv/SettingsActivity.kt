@@ -12,6 +12,11 @@ import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.lifecycle.lifecycleScope
+import com.yexingyu.howtocook.tv.data.AppUpdateCheckOutcome
+import com.yexingyu.howtocook.tv.data.AppUpdateDownloadOutcome
+import com.yexingyu.howtocook.tv.data.AppUpdateInstallOutcome
+import com.yexingyu.howtocook.tv.data.AppUpdateManifest
+import com.yexingyu.howtocook.tv.data.AppUpdateVerifyOutcome
 import com.yexingyu.howtocook.tv.data.MenuPack
 import com.yexingyu.howtocook.tv.data.PackCheckOutcome
 import com.yexingyu.howtocook.tv.data.PackInstallOutcome
@@ -28,6 +33,7 @@ import com.yexingyu.howtocook.tv.ui.frameParams
 import com.yexingyu.howtocook.tv.ui.linearParams
 import com.yexingyu.howtocook.tv.ui.setDesignPadding
 import com.yexingyu.howtocook.tv.ui.textView
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -54,6 +60,19 @@ class SettingsActivity : TvActivity() {
     private lateinit var clearFavoritesBtn: TextView
     private var rollbackBtn: TextView? = null
 
+    // 应用自更新（WP1.8–10）：当前版本 / 状态 / 检查按钮 / 取消按钮 / spinner
+    private lateinit var appVersionValue: TextView
+    private lateinit var appUpdateStatusValue: TextView
+    private lateinit var appCheckBtn: TextView
+    private lateinit var appCancelBtn: TextView
+    private lateinit var appUpdateSpinner: ProgressBar
+    private var appBusyStatus: String? = null
+    private var appBusyButtonLabel: String? = null
+    private var appUpdateStatusSummary: String? = null
+    private var appUpdateFailed = false
+    private var appDownloading = false
+    private var appPendingManifest: AppUpdateManifest? = null
+
     private var loaded = false
     /** 进行中的状态行文案（检查中 / 下载中 / 回滚中；null = 空闲）。 */
     private var busyStatus: String? = null
@@ -65,6 +84,9 @@ class SettingsActivity : TvActivity() {
     private var updateFailed = false
 
     private val packBusy: Boolean get() = busyStatus != null
+
+    /** 应用自更新是否在进行中（检查 / 下载 / 校验）；菜单数据包更新用独立的 [packBusy]。 */
+    private val appBusy: Boolean get() = appDownloading || appBusyStatus != null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -190,6 +212,42 @@ class SettingsActivity : TvActivity() {
         }
         updateRow.addView(checkUpdateBtn, linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, height = dp(24f)))
         updatePanel.addView(updateRow)
+
+        // ---- 应用自更新（WP1.8–10）：当前版本 / 应用更新状态 / [检查应用更新] + 下载中 [取消下载]
+        val (appVersionRow, appVersionView) = valueRow("应用版本")
+        appVersionValue = appVersionView
+        updatePanel.addView(appVersionRow)
+        val (appStatusRow, appStatusView) = valueRow("应用更新")
+        appUpdateStatusValue = appStatusView
+        updatePanel.addView(appStatusRow)
+        val appRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            clipChildren = false
+            setDesignPadding(0f, 6f, 0f, 0f)
+        }
+        appUpdateSpinner = ProgressBar(this).apply {
+            isIndeterminate = true
+            indeterminateTintList = ColorStateList.valueOf(color(R.color.on_surface))
+            visibility = View.GONE
+        }
+        appRow.addView(
+            appUpdateSpinner,
+            LinearLayout.LayoutParams(dp(16f), dp(16f)).apply { marginEnd = dp(6f) },
+        )
+        appCheckBtn = Widgets.primaryPill(this, "检查应用更新", 11f).apply {
+            id = View.generateViewId()
+            setOnClickListener { checkAppUpdate() }
+        }
+        appRow.addView(appCheckBtn, linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, height = dp(24f)))
+        appCancelBtn = Widgets.ghostPill(this, "取消下载", 10.5f).apply {
+            id = View.generateViewId()
+            visibility = View.GONE
+            isFocusable = false
+            setOnClickListener { cancelAppDownload() }
+        }
+        appRow.addView(appCancelBtn, linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, height = dp(24f), left = 8f))
+        updatePanel.addView(appRow)
         column.addView(updatePanel, linearParams(top = 6f))
 
         // 分组 4：存储
@@ -282,21 +340,30 @@ class SettingsActivity : TvActivity() {
         return row
     }
 
-    /** D-pad 焦点顺序：初始焦点 = 检查菜单更新；↑ → 返回；↓ → 回滚（如有）→ 清空最近 → 清空收藏；清空两键左右互通。 */
+    /**
+     * D-pad 焦点顺序（W4 基础上插入应用自更新，不改变 W4 顺序）：
+     * 初始焦点 = 检查菜单更新；↑ → 返回；↓ → 检查应用更新 →（下载中：取消下载 ↔）→ 回滚（如有）→ 清空最近 → 清空收藏；清空两键左右互通。
+     */
     private fun wireFocus() {
         backBtn.nextFocusDownId = checkUpdateBtn.id
         checkUpdateBtn.nextFocusUpId = backBtn.id
+        checkUpdateBtn.nextFocusDownId = appCheckBtn.id
+        appCheckBtn.nextFocusUpId = checkUpdateBtn.id
+        appCancelBtn.nextFocusLeftId = appCheckBtn.id
+        appCancelBtn.nextFocusUpId = appCheckBtn.id
         val rollback = rollbackBtn
         if (rollback != null) {
-            checkUpdateBtn.nextFocusDownId = rollback.id
-            rollback.nextFocusUpId = checkUpdateBtn.id
+            appCheckBtn.nextFocusDownId = rollback.id
+            appCancelBtn.nextFocusDownId = rollback.id
+            rollback.nextFocusUpId = appCheckBtn.id
             rollback.nextFocusDownId = clearRecentBtn.id
             clearRecentBtn.nextFocusUpId = rollback.id
             clearFavoritesBtn.nextFocusUpId = rollback.id
         } else {
-            checkUpdateBtn.nextFocusDownId = clearRecentBtn.id
-            clearRecentBtn.nextFocusUpId = checkUpdateBtn.id
-            clearFavoritesBtn.nextFocusUpId = checkUpdateBtn.id
+            appCheckBtn.nextFocusDownId = clearRecentBtn.id
+            appCancelBtn.nextFocusDownId = clearRecentBtn.id
+            clearRecentBtn.nextFocusUpId = appCheckBtn.id
+            clearFavoritesBtn.nextFocusUpId = appCheckBtn.id
         }
         clearRecentBtn.nextFocusRightId = clearFavoritesBtn.id
         clearFavoritesBtn.nextFocusLeftId = clearRecentBtn.id
@@ -323,6 +390,198 @@ class SettingsActivity : TvActivity() {
             storageValue.text = "收藏 ${store.favoriteCount()} 道 · 最近观看 ${store.recentCount()} 条"
         }
         renderUpdateUi()
+        renderAppUpdateUi()
+    }
+
+    // ---------------------------------------------------------------- 应用自更新（WP1.8–10）
+
+    /** 刷新应用自更新区：当前版本 / 状态行 / 按钮文案与禁用态 / spinner / 取消按钮显隐与焦点右链。 */
+    private fun renderAppUpdateUi() {
+        if (!::appUpdateStatusValue.isInitialized) return
+        val app = application as HowToCookApplication
+        appVersionValue.text = app.appUpdateClient.currentVersionLabel()
+        appUpdateStatusValue.text = when {
+            appBusyStatus != null -> appBusyStatus
+            appUpdateStatusSummary != null -> appUpdateStatusSummary
+            else -> "尚未检查"
+        }
+        appCheckBtn.text = when {
+            appDownloading -> "正在下载…"
+            appBusyButtonLabel != null -> appBusyButtonLabel
+            appUpdateFailed -> "重试"
+            else -> "检查应用更新"
+        }
+        appCheckBtn.isEnabled = !appBusy
+        appCheckBtn.alpha = if (appBusy) 0.45f else 1f
+        appUpdateSpinner.visibility = if (appBusy) View.VISIBLE else View.GONE
+        appCancelBtn.visibility = if (appDownloading) View.VISIBLE else View.GONE
+        appCancelBtn.isEnabled = appDownloading
+        appCancelBtn.isFocusable = appDownloading
+        appCheckBtn.nextFocusRightId = if (appDownloading) appCancelBtn.id else View.NO_ID
+    }
+
+    private fun checkAppUpdate() {
+        if (appBusy || packBusy) return
+        appUpdateFailed = false
+        appPendingManifest = null
+        appBusyStatus = "正在检查应用更新…"
+        appBusyButtonLabel = "正在检查…"
+        renderAppUpdateUi()
+        val app = application as HowToCookApplication
+        val currentName = BuildConfig.VERSION_NAME
+        lifecycleScope.launch {
+            val outcome = try {
+                app.appUpdateClient.check()
+            } catch (c: CancellationException) {
+                throw c
+            } catch (t: Throwable) {
+                AppUpdateCheckOutcome.Failed("网络请求失败（${t.javaClass.simpleName}）")
+            } finally {
+                appBusyStatus = null
+                appBusyButtonLabel = null
+                if (!isFinishing && !isDestroyed) renderAppUpdateUi()
+            }
+            if (isFinishing || isDestroyed) return@launch
+            val summary = outcome.summaryText(currentName)
+            appUpdateStatusSummary = summary
+            appUpdateFailed = outcome is AppUpdateCheckOutcome.Failed
+            if (outcome is AppUpdateCheckOutcome.Available) appPendingManifest = outcome.manifest
+            renderAppUpdateUi()
+            toast(summary)
+            if (outcome is AppUpdateCheckOutcome.Available) promptAppUpdate(outcome.manifest)
+        }
+    }
+
+    private fun promptAppUpdate(manifest: AppUpdateManifest) {
+        val app = application as HowToCookApplication
+        val currentName = BuildConfig.VERSION_NAME
+        TvConfirmDialog(
+            context = this,
+            title = "发现新版本 v${manifest.versionName}（当前 $currentName）",
+            message = "当前版本 ${app.appUpdateClient.currentVersionLabel()} · 新版本 ${manifest.versionLabel()}" +
+                " · ${formatUpdateSize(manifest.size)}。\n" +
+                "将按「镜像优先 + 同一镜像 4 段并行」下载；安装前校验大小 / SHA-256 / 应用标识 / 版本 / 签名，失败或过慢会自动换线路。",
+            confirmText = "更新",
+            cancelText = "稍后",
+            onConfirm = { startAppDownload(manifest) },
+            onCancel = {
+                appUpdateStatusSummary = "已推迟 v${manifest.versionName} 的更新提示"
+                appPendingManifest = null
+                renderAppUpdateUi()
+            },
+        ).show()
+    }
+
+    private fun startAppDownload(manifest: AppUpdateManifest) {
+        if (appBusy) return
+        appUpdateFailed = false
+        appPendingManifest = manifest
+        appDownloading = true
+        appBusyStatus = "正在下载 v${manifest.versionName}… 0%"
+        appBusyButtonLabel = "正在下载…"
+        renderAppUpdateUi()
+        appCancelBtn.post { if (appCancelBtn.visibility == View.VISIBLE) appCancelBtn.requestFocus() }
+        val app = application as HowToCookApplication
+        lifecycleScope.launch {
+            val downloadOutcome = try {
+                app.appUpdateClient.download(manifest) { done, total, speedKb ->
+                    val percent = com.yexingyu.howtocook.tv.data.AppUpdatePolicy.percent(done, total)
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed || !appDownloading) return@runOnUiThread
+                        appBusyStatus = "正在下载 ${percent}% · ${speedKb} KB/s"
+                        renderAppUpdateUi()
+                    }
+                }
+            } catch (c: CancellationException) {
+                appDownloading = false
+                appBusyStatus = null
+                appBusyButtonLabel = null
+                if (!isFinishing && !isDestroyed) {
+                    appUpdateStatusSummary = "已取消下载"
+                    renderAppUpdateUi()
+                }
+                throw c
+            } finally {
+                appDownloading = false
+            }
+            if (isFinishing || isDestroyed) return@launch
+            when (downloadOutcome) {
+                is AppUpdateDownloadOutcome.Failed -> {
+                    appBusyStatus = null
+                    appBusyButtonLabel = null
+                    appUpdateStatusSummary = downloadOutcome.reason
+                    appUpdateFailed = true
+                    renderAppUpdateUi()
+                    toast(downloadOutcome.reason)
+                    appCheckBtn.requestFocus()
+                }
+                is AppUpdateDownloadOutcome.Success -> {
+                    appBusyStatus = "正在校验安装包…"
+                    appBusyButtonLabel = "正在校验…"
+                    renderAppUpdateUi()
+                    val verifyOutcome = try {
+                        app.appUpdateClient.verify(downloadOutcome.file, manifest)
+                    } catch (c: CancellationException) {
+                        throw c
+                    } catch (t: Throwable) {
+                        AppUpdateVerifyOutcome.Failed("安装包校验失败（${t.javaClass.simpleName}）")
+                    }
+                    appBusyStatus = null
+                    appBusyButtonLabel = null
+                    when (verifyOutcome) {
+                        is AppUpdateVerifyOutcome.Failed -> {
+                            appUpdateStatusSummary = verifyOutcome.reason
+                            appUpdateFailed = true
+                            renderAppUpdateUi()
+                            toast(verifyOutcome.reason)
+                        }
+                        is AppUpdateVerifyOutcome.Ok -> {
+                            when (val install = app.appUpdateClient.install(downloadOutcome.file)) {
+                                AppUpdateInstallOutcome.NeedPermission -> {
+                                    appUpdateStatusSummary = "需要允许「安装未知应用」后重试"
+                                    appUpdateFailed = true
+                                    renderAppUpdateUi()
+                                    toast("请在系统设置中允许本应用安装应用，返回后再点「重试」")
+                                    app.appUpdateClient.openUnknownSourcesSettings()
+                                }
+                                AppUpdateInstallOutcome.Launched -> {
+                                    appUpdateStatusSummary =
+                                        "已校验并调起系统安装器（${downloadOutcome.mirror} 线路）· 安装完成后重新打开应用"
+                                    appUpdateFailed = false
+                                    renderAppUpdateUi()
+                                    toast("已调起系统安装器，请完成安装")
+                                }
+                                is AppUpdateInstallOutcome.Failed -> {
+                                    appUpdateStatusSummary = install.reason
+                                    appUpdateFailed = true
+                                    renderAppUpdateUi()
+                                    toast(install.reason)
+                                }
+                            }
+                        }
+                    }
+                    appCheckBtn.requestFocus()
+                }
+            }
+        }
+    }
+
+    private fun cancelAppDownload() {
+        if (!appDownloading) return
+        val app = application as HowToCookApplication
+        app.appUpdateClient.cancelDownload()
+        appDownloading = false
+        appBusyStatus = null
+        appBusyButtonLabel = null
+        appUpdateStatusSummary = "已取消下载"
+        renderAppUpdateUi()
+        appCheckBtn.post { if (!appCheckBtn.isFocused) appCheckBtn.requestFocus() }
+    }
+
+    override fun onDestroy() {
+        // 页面销毁时取消进行中的安装包下载（断开连接，避免后台空跑）
+        if (appDownloading) runCatching { (application as HowToCookApplication).appUpdateClient.cancelDownload() }
+        super.onDestroy()
     }
 
     /** 刷新「更新」分组：上次检查时间 + 最近结果 / 失败原因；按钮 loading / 重试 / 禁用态；spinner 显隐。 */

@@ -4,7 +4,7 @@
 数据、封面全部随 APK 打包，**离线可用**；联网只用于可选的「菜单数据包更新检查」（启动后台检查 + 设置页手动检查，失败静默、离线跳过）。
 
 - 包名 / applicationId：`com.yexingyu.howtocook.tv`
-- 版本：`0.3.0`（versionCode 12；0.2.9 W4 UI 整改之后 → **0.3.0 W2 内容清洗合入**：374 道菜谱正文清洗（Markdown 残留归零、附加内容 318/56 → 314/60、步骤 3548 不变）、分段编号展示规范（`阶段 S · 第 N 步 / 共 T 步` + 标题独立第二行 / 详情 `阶段 S · 标题`）、WP4.4 来源与许可（374 条 source*/license* 字段、详情页「来源与许可」、设置页「关于与许可」许可统计 + `assets/data/attribution.json` 546 张逐图署名）、WP4.5 估算标注（`约 X 分钟` / `约 N 大卡（估算）`）、内置包 `packVersion 3`、`AssetGuardrailTest` 护栏 + W2 `guardrail_scan.py` 16/16 PASS）
+- 版本：`0.3.0`（versionCode 12；0.2.9 W4 UI 整改之后 → **0.3.0 W2 内容清洗合入**：374 道菜谱正文清洗（Markdown 残留归零、附加内容 318/56 → 314/60、步骤 3548 不变）、分段编号展示规范（`阶段 S · 第 N 步 / 共 T 步` + 标题独立第二行 / 详情 `阶段 S · 标题`）、WP4.4 来源与许可（374 条 source*/license* 字段、详情页「来源与许可」、设置页「关于与许可」许可统计 + `assets/data/attribution.json` 546 张逐图署名）、WP4.5 估算标注（`约 X 分钟` / `约 N 大卡（估算）`）、内置包 `packVersion 3`、`AssetGuardrailTest` 护栏 + W2 `guardrail_scan.py` 16/16 PASS、**App 自更新「检查应用更新」（update.json → 镜像优先 4 段并行下载 → 校验 size/SHA-256/包名/版本/minSdk/签名 → FileProvider 安装跳转）**）
 - minSdk 26 / targetSdk 35 / compileSdk 37，Kotlin 17 toolchain
 - 视觉方向：**深色暖调**（深炭底 `#17120F` + 灶火橙 `#FF7A2F` 点缀）
 - 依赖：leanback 1.2.0、recyclerview 1.4.0、core-ktx 1.13.1、activity-ktx 1.9.3、
@@ -408,6 +408,26 @@ pack-v3.zip
 8. **P0 修复（v0.3.0 重建，versionCode 仍 12）**：W5 冒烟发现 GHCP 快照被宿主拒收（`invalidSnapshot` → 面板空白），根因是 `PanelSnapshotBuilder` 的 `Json { encodeDefaults = false }` 把默认值 `1` 的 `protocolMajor` 省略；宿主 `HomeContentModel.parse` 用 `org.json` 的 `get()` 读 `protocolMajor` 等必读字段，缺 key 即 `JSONException`。修复：`encodeDefaults = true`（保持 `explicitNulls = false`）+ `REQUIRED_ROOT_KEYS` / `REQUIRED_ITEM_KEYS` 常量 + 发送前 `hostContractViolations(text)` 原始文本自检（`build()` 里 `require` 零违规）；`PanelSnapshotTest` 新增 `rawJsonTextExplicitlyContainsAllHostRequiredKeys`（断言原始文本以 `{"protocolMajor":1,` 开头、逐项含 `snapshotId/template/title/privacy/ttlSeconds/items/id/title/activity/actionId`、必需 key 集合 ⊆ JSON key 集合、反例删键被自检拒绝）；
    顺手把 `CookingSteps.summary`（上一步 / 下一步预览）、首页 Hero 简介、详情页简介都过 `StepHighlighter.stripMarkdown` 兜底旧外部数据包（W5 见到的 continue 页 `[米饭](…)` 在 0.3.0 清洗数据下已不存在，再补一层保险）；证据 `verify/v030-smoke/repro-protocolMajor-fixed.txt`；单测 167 → **168 条全绿**；重建后 `02-apks` 两份 APK 已覆盖（见上），374 菜单 / 748 封面文件 / attribution.json（sha `f35ea086…`）/ recipes.json（sha `7b650fe7…`）均未动、测试菜 0。
 
+## 0.3.0 App 自更新「检查应用更新」（WP1.8–10，同名重建，vc12）
+
+> 依据 `release-plan-v030.md` §1.7 / WP1 8–10。与菜单数据包更新（固定 tag `menu-packs` 的 `pack-manifest.json`）完全分离；
+> 日志 tag `HowToCookAppUpdate`（菜单数据包仍是 `HowToCookPack`）；未 git、未操作盒子。
+> 清单地址：`https://github.com/yexingyu0319/howtocook-tv/releases/latest/download/update.json`（`/releases/latest` 必须指向 v0.3.0 Release，
+> `menu-packs` Release 需 `make_latest=false`）；构建可用 `-Phowtocook.updateManifestUrl=...` 覆盖 `BuildConfig.APP_UPDATE_MANIFEST_URL`（仅测试包）。
+
+1. **清单六字段严格校验**（`data/AppUpdate.kt` `AppUpdateRules`）：`schemaVersion=1`（整数）/ `versionCode`（正整数）/ `versionName`（1–32 位 `A-Za-z0-9._+-`）/ `apkUrl`（必须 `https://github.com/yexingyu0319/howtocook-tv/releases/download/<tag>/<file>.apk`，无 query/fragment/`..`）/ `size`（整数，5–150 MB 真值字节）/ `sha256`（64 位小写 hex）；任何不合法 → `Failed("应用更新清单无效：<字段具体原因>")`；`versionCode > 当前` → `Available`，否则 `UpToDate`（「已是最新（当前 v0.3.0）」）；额外未知字段忽略。
+2. **镜像候选**（`AppUpdateMirrors`，与 `PackMirrors` 同组：`gh-proxy.com` → `ghproxy.net` → `ghfast.top`，前缀式）：清单 = 原地址 → 三条镜像（`AppUpdateCoordinator`，超时 6s/12s、总预算 25s、预算内按剩余时间收缩超时；404 → 「尚未发布应用更新清单（HTTP 404）」；超时 / DNS / 连接 / TLS → 「网络请求失败（…）」；每次线路失败与最终汇总写日志）；APK = **镜像优先**（三条镜像 → 原地址兜底），**同一时刻只用一条线路**（不做多镜像混合并发），失败或低速即换下一条线路**从头重下**。
+3. **4 段并行下载**（`data/AppUpdateDownloader.kt` + `AppUpdateDownloadPlan/Policy`）：≥4 MB 的安装包按 HTTP `Range` 切 4 段（连续无重叠，每段独立 `.partN` 文件后按序合并，`<4 MB` 单段直下）；JDK `HttpURLConnection`（不新增依赖）；进度回调 `(已下字节 / 总字节 / 速度 KB/s)` 约 200ms 节流；**低速看门狗**每 250ms 判定「<120 KB/s 持续 6 秒」（距终点 512 KB 内不误切）→ 断开连接抛 `LOW_SPEED` 换镜像；线路回 HTTP 200（不支持 Range）→ `RANGE_UNSUPPORTED` 换镜像；可取消（`AppUpdateDownloadSession.cancel()` 立即断开连接 → `CancellationException`，不换线路、不留半成品）。
+4. **安装前校验**（`AppUpdateVerifyRules` + `data/AppUpdateVerifier.kt`）：大小 == 清单 `size`、文件 SHA-256 == 清单 `sha256`、`PackageManager.getPackageArchiveInfo` 与当前已安装应用比对：包名一致、安装包 versionCode == 清单且 > 当前、`minSdk ≤ 设备 SDK`、签名证书 SHA-256 必须包含团队 key `07d651df…62fc7` 且与当前应用签名一致；失败给明确中文原因（如「安装包校验失败（SHA-256 不一致）」「安装包签名证书不受信任（需 07d651df…62fc7）」）。
+5. **安装跳转**（`data/AppUpdateInstaller.kt`）：`FileProvider`（`androidx.core.content.FileProvider`，authority `${applicationId}.fileprovider` = `com.yexingyu.howtocook.tv.fileprovider`，`res/xml/app_update_paths.xml` 仅暴露 `cache/app-updates/`）→ 未授权「安装未知应用」时跳 `Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES`（返回 NeedPermission，设置页提示授权后重试）→ 已授权 `ACTION_VIEW` + MIME `application/vnd.android.package-archive` + `FLAG_GRANT_READ_URI_PERMISSION`（无 Activity 时退回 `ACTION_INSTALL_PACKAGE`）；Manifest 新增 `REQUEST_INSTALL_PACKAGES`。
+6. **设置页「更新」组新增应用自更新区**（保留 W4 5 分组与焦点顺序）：`应用版本` 行 `v0.3.0 (12)`、`应用更新` 状态行（未检查 / 正在检查应用更新… / 已是最新（当前 v0.3.0）/ 发现新版本 vX.Y.Z（当前 0.3.0）/ 失败原因 / 正在下载 43% · 1234 KB/s / 正在校验安装包… / 已校验并调起系统安装器）、`[检查应用更新]`（loading spinner + 进行中禁用 + 失败变「重试」）、下载中显示 `[取消下载]` 并自动聚焦；确认弹窗 `[更新] [稍后]`；与「检查菜单更新」各用独立 busy 状态与文案；初始焦点仍是「检查菜单更新」，焦点链：返回 ↓ → 检查菜单更新 ↓ → 检查应用更新（↔ 取消下载）↓ → 回滚（如有）→ 清空最近 → 清空收藏。
+7. **单测**：新增 `data/AppUpdateTest` **17 条**（清单六字段合法/逐项非法原因、同/旧版本 UpToDate、apkUrl 12 种越界、sha/size 边界、镜像派生与顺序（清单原地址优先 / APK 镜像优先 / 非 GitHub 只原地址 / 线路名）、4 段区间连续无重叠/阈值/`Range` 头、低速判定（6 秒窗、120 KB/s 边界、512 KB 终段保护）、速度/百分比/下一线路、检查协调器镜像回退与 404 文案与超时/DNS 映射与非法清单不重试、25s 预算超时收缩、下载协调器低速/失败换镜像与全失败与取消不换线路、校验规则 9 种失败映射、Manifest/FileProvider/provider_paths/build.gradle/品牌词 0 命中/设置页双入口区分）；总计 **185 条全绿**（168 + 17）。
+8. **重建归档**（versionCode 12 / 0.3.0 不变）：`testDebugUnitTest` 185 条、`assembleDebug`、`assembleRelease` 全过（主代码仅既有 4 条警告）。
+   - `HowToCookTV_v0.3.0-release.apk`：**34,268,876 B**，SHA-256 `bac7afe1e2a028cf651502baed5da36c687b3054d4af50cb6214c354b8adc105`（vc12/0.3.0、签名 `07d651df…62fc7`、无 `usesCleartextTraffic`、权限含 `REQUEST_INSTALL_PACKAGES`、`FileProvider` authority `com.yexingyu.howtocook.tv.fileprovider` + `grantUriPermissions=true` + `xml/app_update_paths`（release 资源优化重命名为 `res/Tm.xml`，内容为 `cache-path app_updates → app-updates/`）；dex 含 `releases/latest/download/update.json`、`HowToCookAppUpdate`、`app_update_paths`、`.fileprovider`，无 `releases/latest/download/pack-manifest`、无 `10.192.`、无 `kuaishou/快手/Lantern/dongpiandi`、无 `testkitchen`）；
+   - `HowToCookTV_v0.3.0-debug.apk`：**36,150,132 B**，SHA-256 `cecb4585f19edfc415e0f15eab4332e35270af83fcdb4445a2aa410ba29259f6`（vc12/0.3.0、debug cleartext 保留、`res/xml/app_update_paths.xml` 原路径存在）。
+   - 数据未动：`recipes.json` sha `7b650fe7…`、`attribution.json` `f35ea086…`、`menu-pack.json` `206d53d7…`（v3/374）、`search-index.json` `053bf86c…`、covers 748 文件与 0.2.9 逐字节相同、debug/release 的 754 个 app assets 完全一致、测试菜 0。
+9. **未验证 / 待发布**：App 内自更新「旧版 → 下载 → 安装 → 重开 versionName=0.3.0」需 W5 主盒实测（本轮不操作盒子）；`update.json` 与 Release 上传由 W1 完成（`size/sha256` 必须与最终 release APK 真值一致）；未授权安装未知来源的系统授权页跳转、低速换镜像的真实镜像行为、镜像下载 4 段并行实际速度待主盒确认。
+
 ## 目录结构
 
 ```text
@@ -425,7 +445,7 @@ pack-v3.zip
         ├── debug/
         │   └── AndroidManifest.xml                # 仅 debug：usesCleartextTraffic=true（内网 HTTP 联调；release 不含）
         ├── main/
-        │   ├── AndroidManifest.xml                # 7 个 Activity、TV banner、LEANBACK_LAUNCHER、landscape、无触摸屏；INTERNET + ACCESS_NETWORK_STATE；GHCP meta-data / BIND_CONTENT service / howtocooktv VIEW filter / PanelCoverProvider
+        │   ├── AndroidManifest.xml                # 7 个 Activity、TV banner、LEANBACK_LAUNCHER、landscape、无触摸屏；INTERNET + ACCESS_NETWORK_STATE + REQUEST_INSTALL_PACKAGES；GHCP meta-data / BIND_CONTENT service / howtocooktv VIEW filter / PanelCoverProvider / FileProvider(fileprovider)
         │   ├── assets/
         │   │   ├── data/{recipes,search-index,menu-pack,placeholder,tips,attribution}.json   # recipes v0.3.0 清洗 + 来源/许可；menu-pack v3；attribution 546 张逐图署名
         │   │   ├── covers/*.webp                  # 374 张卡片封面 480×270（0.2.3 起全量）
@@ -433,6 +453,7 @@ pack-v3.zip
         │   ├── java/com/yexingyu/howtocook/tv/
         │   │   ├── HowToCookApplication.kt        # 进程级 RecipeRepository + UserStore + PackStore/更新协调器单例（数据包切换/回滚重载）
         │   │   ├── PackUpdateClient.kt            # 数据包更新的 Android 侧入口（IO 线程、结果文本、体积格式）
+        │   │   ├── AppUpdateClient.kt             # App 自更新 Android 侧入口（检查 update.json / 下载 / 校验 / 安装跳转；summaryText / versionLabel / formatUpdateSize）
         │   │   ├── HowToCookHomeContentService.kt # GHCP 1 内容 Service（Messenger：what=1 → what=2；只做协议校验，不查 UID）
         │   │   ├── HomePanelSnapshotBuilder.kt    # 当前数据包 + 本地状态 → 9 卡输入（今日推荐同种子 / 今晚 / 继续 / 分类 / 快捷）
         │   │   ├── PanelCoverProvider.kt          # 面板封面只读 content:// Provider（authority com.yexingyu.howtocook.tv.covers）
@@ -459,6 +480,10 @@ pack-v3.zip
         │   │   │   ├── PackInstaller.kt           # size + sha256 校验、清单/条数/JSON 校验、原子安装
         │   │   │   ├── PackUpdateCoordinator.kt   # 检查 / 安装 / 切换 / 清理旧包 / 回退（纯 JVM；镜像候选 + 25s 预算 + 日志回调 + 具体原因）
         │   │   │   ├── PackNetwork.kt             # HttpURLConnection 取清单 / 下载 zip（6s/12s、6s/15s 超时）+ PackNetworkErrors 失败归类 / 404 判定
+        │   │   │   ├── AppUpdate.kt               # 自更新纯逻辑：清单六字段校验 / 镜像候选 / 4 段 Range 规划 / 低速策略 / 校验规则 / 检查与下载协调器
+        │   │   │   ├── AppUpdateDownloader.kt     # 4 段并行 Range 下载器（HttpURLConnection、进度+速度、低速看门狗、取消）
+        │   │   │   ├── AppUpdateVerifier.kt       # 安装前校验（size / sha256 / 包名 / versionCode / minSdk / 签名 07d651df…62fc7）
+        │   │   │   ├── AppUpdateInstaller.kt      # FileProvider → ACTION_VIEW / ACTION_INSTALL_PACKAGE + 未知来源授权跳转
         │   │   │   └── CoverAssets.kt             # 封面等相对路径按数据包根解析成 URI
         │   │   ├── logic/                         # 纯 Kotlin 业务逻辑（JVM 单测直跑）
         │   │   │   ├── DeepLinks.kt               # howtocooktv:// 深链解析（全部 IA 路由 + catalog + 别名）+ actionId 常量 + yyyyMMdd 日期种子
@@ -494,11 +519,13 @@ pack-v3.zip
         │       ├── mipmap-anydpi-v26/ic_launcher.xml
         │       └── values/{colors,strings,styles,themes}.xml   # dimens.xml / integers.xml 已删除（未使用，W4-22）
         │       └── values-v31/themes.xml          # Android 12+ Splash 深炭底（windowSplashScreenBackground）
+        │       └── xml/app_update_paths.xml       # FileProvider 路径（仅 cache/app-updates/，App 自更新安装包共享）
         └── test/
             ├── resources/pack-fixture/            # 单测夹具：2 道测试菜 zip（pack-v3.zip）+ pack-manifest*.json + 解包后的 JSON/封面
             └── java/com/yexingyu/howtocook/tv/
                 ├── data/RecipeRepositoryTest.kt       # 22 条（含全量封面 + 补图硬规则 + W2 清洗事实/来源许可字段 + 基线只允许文本与许可字段差异）
                 ├── data/AssetGuardrailTest.kt         # 3 条（测试菜护栏：374 条 / 374 has-cover / 占位 0 / 封面 374+374 / 关键字 0 命中 / 内置包 v3 / attribution.json 546）
+                ├── data/AppUpdateTest.kt              # 17 条（清单六字段校验 / 镜像顺序 / 4 段规划 / 低速换镜像 / 检查与下载协调器 / 校验规则 / Manifest+FileProvider+品牌护栏）
                 ├── data/PlaceholderPaletteTest.kt     # 3 条
                 ├── data/UserStoreTest.kt              # 10 条（含旧 recipeId → uid 迁移）
                 ├── data/MenuPackRepositoryTest.kt     # 4 条（sourceId/uid 规则、内置包 374、外部包优先级）
@@ -536,7 +563,7 @@ set ANDROID_HOME=C:\Android\sdk
 gradlew.bat --no-daemon --console=plain --offline -Pkotlin.incremental=false ^
   -Pkotlin.compiler.execution.strategy=in-process :app:assembleDebug > build-logs\assembleDebug.log 2>&1
 
-:: 单测（当前 168 条）
+:: 单测（当前 185 条）
 gradlew.bat --no-daemon --console=plain --offline -Pkotlin.incremental=false ^
   -Pkotlin.compiler.execution.strategy=in-process :app:testDebugUnitTest > build-logs\testDebugUnitTest.log 2>&1
 ```
@@ -544,7 +571,7 @@ gradlew.bat --no-daemon --console=plain --offline -Pkotlin.incremental=false ^
 > 日志重定向建议用 `cmd /c "... > log 2>&1"`：PowerShell 的 `*>` 写 UTF-16LE 且会按控制台宽度折行，读编译错误时会断行。
 
 产物：`app/build/outputs/apk/debug/app-debug.apk`、`app/build/outputs/apk/release/app-release.apk`。
-本轮归档（v0.3.0 含 P0 修复重建）：`C:\ks02\github-apk-sources\02-apks\HowToCookTV_v0.3.0-release.apk`（versionCode 12 / 0.3.0，**34,234,303 B**，SHA-256 `72b86e3b6e57b426b0d8f552e6fd6792e106688614a5a65c55591813f7a01877`；W2 清洗 + 分段编号 + 来源许可 + 估算标注 + GHCP 快照显式 `protocolMajor:1`；固定 tag `menu-packs` URL、无明文、无测试菜）与 `HowToCookTV_v0.3.0-debug.apk`（**35,796,365 B**，SHA-256 `84551fe3b67600bfdc24bbed254eba15f0885ffe6aadd468d0f838c5b5a3a33d`）；v0.2.9（`HowToCookTV_v0.2.9-debug.apk`，35,753,111 B，SHA-256 `88ebed19…e38e`；W4 UI 整改）、v0.2.8（35,755,080 B，SHA-256 `5fd95830…a2a73`；GHCP 面板 + 深链）、v0.2.7（**35,579,189 B**，SHA-256 `eec94492…53da4`）、v0.2.6（35,569,303 B，`0c9e91fe…1fecab`）、v0.2.5（35,562,944 B，`be59acd2…c306f`）、v0.2.4（35,681,736 B，`56e0e1a2…5ab92`）与 v0.2.3 / v0.2.2 / v0.2.1 / v0.2.0 保留作对照。
+本轮归档（v0.3.0 含 P0 修复 + 自更新重建）：`C:\ks02\github-apk-sources\02-apks\HowToCookTV_v0.3.0-release.apk`（versionCode 12 / 0.3.0，**34,268,876 B**，SHA-256 `bac7afe1e2a028cf651502baed5da36c687b3054d4af50cb6214c354b8adc105`；W2 清洗 + 分段编号 + 来源许可 + 估算标注 + GHCP 快照显式 `protocolMajor:1` + App 自更新；固定 tag 菜单 URL / `releases/latest/download/update.json` 应用更新 URL、无明文、无测试菜）与 `HowToCookTV_v0.3.0-debug.apk`（**36,150,132 B**，SHA-256 `cecb4585f19edfc415e0f15eab4332e35270af83fcdb4445a2aa410ba29259f6`）；v0.2.9（`HowToCookTV_v0.2.9-debug.apk`，35,753,111 B，SHA-256 `88ebed19…e38e`；W4 UI 整改）、v0.2.8（35,755,080 B，SHA-256 `5fd95830…a2a73`；GHCP 面板 + 深链）、v0.2.7（**35,579,189 B**，SHA-256 `eec94492…53da4`）、v0.2.6（35,569,303 B，`0c9e91fe…1fecab`）、v0.2.5（35,562,944 B，`be59acd2…c306f`）、v0.2.4（35,681,736 B，`56e0e1a2…5ab92`）与 v0.2.3 / v0.2.2 / v0.2.1 / v0.2.0 保留作对照。
 
 ## 签名
 
@@ -617,4 +644,5 @@ token、安全边距、字号、焦点态取自 `seed/ia-docs/tv-design-rules.md
 - GHCP 面板只做 9 卡 `media_grid`（旧宿主回落 `media_row` 6 卡）；面板块图的最终渲染（焦点环颜色、`showCaption` 渐变、图标 / 缩略图观感）由宿主控制，需上机核对。
 - 0.2.9 W4 整改未上机验证（按约定本轮不操作盒子）：安全区 / 顶栏 / 分类侧栏 / 设置页 ScrollView 焦点滚动 / 搜索页尾词对齐需主盒截图复验（W4-14 留协调者 / W5）；控件高度 22–25 设计 dp 仍低于 44 Android dp（W4-23 保持未改）；Hero kicker「今晚吃什么」与面板 `daily` 口径待协调者定（W4-25）。
 - 0.3.0：外部 `menu-pack.zip` / `pack-manifest.json` 仍是旧（未清洗）数据，需 W1/W2 重打并重算 sha256/size；未改导出层 `export.py`（源头修复见 `out/export-py-notes.md`）；`image-audit.md` 换图未做；4 篇空 `summary`、13 对重复步骤等源数据瑕疵保留；真机 / 主盒复验待协调者安排。
+- 0.3.0 自更新：`update.json` 与 `v0.3.0` Release（APK + update.json 同 Release、`/releases/latest` 指向 v0.3.0、`menu-packs` Release 设 `make_latest=false`）由 W1 发布；App 内「检查应用更新 → 下载 → 安装 → 重开 0.3.0」与「安装未知应用」授权页待 W5 主盒实测；低速换镜像 / 4 段并行实际速度待主盒确认。
 - 详见 `PROGRESS.md`「v0.3.0 合入 W2 清洗/护栏/许可」「0.2.9 W4 UI 整改」「0.2.8 GHCP 面板 + 深链」「0.2.7 搜索页改版」「0.2.7 补充：检查更新 404/超时修复」「0.2.6 小修复包」与「0.2.5 菜单数据包更新链路」。

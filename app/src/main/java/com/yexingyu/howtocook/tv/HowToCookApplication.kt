@@ -72,6 +72,9 @@ class HowToCookApplication : Application() {
 
     val packUpdateClient: PackUpdateClient by lazy { PackUpdateClient(this) }
 
+    /** App 自更新（v0.3.0）：检查 update.json / 镜像优先 4 段并行下载 / 校验 / 安装跳转（与菜单数据包更新分离）。 */
+    val appUpdateClient: AppUpdateClient by lazy { AppUpdateClient(this) }
+
     val userStore: UserStore by lazy {
         UserStore(AtomicFileBackend(File(filesDir, UserStore.STATE_FILE_NAME)))
     }
