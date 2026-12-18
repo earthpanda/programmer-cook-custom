@@ -256,22 +256,65 @@ class RecipeRepositoryTest {
         val stats = com.yexingyu.howtocook.tv.logic.LicenseSummary.stats(all)
         assertEquals(374, stats.mainTotal)
         assertEquals(546, stats.allImages)
-        assertEquals(180, stats.unlicense)
+        // 封面成品图替换 41 道后：Unlicense 180→148、CC BY 50→48、CC0 27→23、unknown (web) 25→63
+        assertEquals(148, stats.unlicense)
         assertEquals(88, stats.ccBySa)
-        assertEquals(50, stats.ccBy)
-        assertEquals(27, stats.cc0)
+        assertEquals(48, stats.ccBy)
+        assertEquals(23, stats.cc0)
         assertEquals(4, stats.publicDomain)
-        assertEquals(25, stats.unknownWeb)
+        assertEquals(63, stats.unknownWeb)
         assertEquals(0, stats.other)
     }
 
-    /** 内置数据包清单（v0.3.0：packVersion 2 → 3，packId 仍 builtin-v1；recipeCount 374）。 */
+    /**
+     * v0.3.0 封面成品图替换（41 道，`images-v030-fix/cover-fix-manifest.json`）：
+     * 主封面 `cover.images[0]` → origin=web-fix / unknown (web) / author=网页来源未署名 / downloadedAt=2026-12-18，
+     * bytes 等于实际卡片封面文件大小；其余 333 道主封面来源不变；附加图条目保留（images 总数仍 546）。
+     */
     @Test
-    fun builtinMenuPackVersionIs3With374Recipes() {
+    fun coverFix41MainCoversUseNewWebFixSourceAndFiles() {
+        val all = repo.allRecipes()
+        val fixed = all.filter { it.mainCoverImage?.origin == "web-fix" }
+        assertEquals("成品图替换应为 41 道", 41, fixed.size)
+        val expected = setOf(
+            "蚝油三鲜菇", "红烧冬瓜", "凉拌木耳", "手撕包菜", "蒜蓉炒芹菜", "桂林十八酿", "徽派红烧肉", "回锅肉",
+            "煎烤羊排", "茭白炒肉", "空气炸锅脆皮现腌炸鸡", "荔枝肉", "梅菜扣肉", "黔式腊肠娃娃菜", "台式卤肉饭", "糖醋排骨",
+            "蛏抱蛋", "红烧鱼", "清蒸鲈鱼", "清蒸生蚝", "蒜蓉虾", "糖醋鲤鱼", "香煎翘嘴鱼", "手抓饼", "苏格兰蛋",
+            "可乐炒饭", "披萨饼皮", "陕西油泼面", "西红柿鸡蛋挂面", "扬州炒饭", "炸薯条", "勾芡香菇汤",
+            "奇异果菠菜特调", "泰国手标红茶", "草莓酱", "葱油", "油酥", "玛格丽特饼干", "魔芋蛋糕", "戚风蛋糕", "芋泥雪媚娘",
+        )
+        assertEquals("41 道替换清单应与 manifest 一致", expected, fixed.map { it.name }.toSet())
+        val root = assetsRoot()
+        for (r in fixed) {
+            val img = r.mainCoverImage!!
+            assertEquals(r.cover.file, img.file)
+            assertEquals("web-fix", img.origin)
+            assertEquals("bundled", img.sourceStatus)
+            assertEquals("网页来源未署名", img.author)
+            assertEquals("unknown (web)", img.license)
+            assertNull(img.licenseUrl)
+            assertEquals("2026-12-18", img.downloadedAt)
+            assertEquals(480, img.width)
+            assertEquals(270, img.height)
+            assertEquals(r.name, img.alt)
+            assertTrue("${r.name} 缺 sourcePageUrl", img.sourcePageUrl?.startsWith("http") == true)
+            assertTrue("${r.name} 缺 directImageUrl", img.directImageUrl?.startsWith("http") == true)
+            assertEquals("${r.name} bytes 应等于实际卡片封面大小", File(root, r.cover.file!!).length(), img.bytes?.toLong())
+            assertEquals(Recipe.COVER_STATUS_HAS_COVER, r.coverStatus)
+            assertTrue("${r.name} cover.sourcePath 应指向替换原图", r.cover.sourcePath?.startsWith("raw/") == true)
+        }
+        assertEquals("其余 333 道主封面来源应保持不变", 333, all.count { it.mainCoverImage?.origin != "web-fix" })
+        assertEquals("附加图条目保留，images 总数仍 546", 546, all.sumOf { it.cover.images.size })
+        assertEquals(63, all.count { it.mainCoverImage?.license == "unknown (web)" })
+    }
+
+    /** 内置数据包清单（v0.3.0：packVersion 2 → 3（W2 清洗）→ 4（封面成品图替换 41 道），packId 仍 builtin-v1；recipeCount 374）。 */
+    @Test
+    fun builtinMenuPackVersionIs4With374Recipes() {
         val manifestFile = File(assetsRoot(), AssetPaths.MENU_PACK)
         val manifest = manifestJson.decodeFromString(MenuPackManifest.serializer(), manifestFile.readText(Charsets.UTF_8))
         assertEquals("builtin-v1", manifest.packId)
-        assertEquals(3, manifest.effectiveVersion)
+        assertEquals(4, manifest.effectiveVersion)
         assertEquals(374, manifest.recipeCount)
         assertEquals(1, manifest.sources.size)
         assertEquals("howtocook", manifest.sources.first().sourceId)

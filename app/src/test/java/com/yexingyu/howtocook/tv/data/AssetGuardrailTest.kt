@@ -16,7 +16,7 @@ import java.io.File
  * - 374 条菜谱、374 has-cover、占位 0、卡片封面文件 374、full 374；
  * - 测试菜关键字 `testkitchen|Adonis|Golden Sunrise|测试菜|sample:true` 在 assets 文本与封面文件名 0 命中；
  * - uid / slug / name / id 唯一；封面文件全部 WebP；
- * - 内置包 `builtin-v1` / packVersion 3 / recipeCount 374；
+ * - 内置包 `builtin-v1` / packVersion 4（W2 清洗 v3 + 封面成品图替换 41 道 v4）/ recipeCount 374；
  * - `attribution.json` 546 张（主封面 374 + 附加 172），许可证齐全。
  */
 class AssetGuardrailTest {
@@ -76,13 +76,13 @@ class AssetGuardrailTest {
         assertEquals(10, recipesFile.categories.size)
         assertEquals(374, recipesFile.categories.sumOf { it.count })
 
-        // 内置数据包清单：packId 保持 builtin-v1，packVersion 2 -> 3，374 道
+        // 内置数据包清单：packId 保持 builtin-v1，packVersion 2 -> 3（清洗）-> 4（封面成品图替换），374 道
         val manifest = json.decodeFromString(
             MenuPackManifest.serializer(),
             File(root, AssetPaths.MENU_PACK).readText(Charsets.UTF_8),
         )
         assertEquals("builtin-v1", manifest.packId)
-        assertEquals(3, manifest.effectiveVersion)
+        assertEquals(4, manifest.effectiveVersion)
         assertEquals(374, manifest.recipeCount)
         assertEquals(374, manifest.sources.sumOf { it.recipeCount })
         assertEquals("howtocook", manifest.sources.first().sourceId)
@@ -115,6 +115,7 @@ class AssetGuardrailTest {
         var extra = 0
         var unknownWeb = 0
         var unlicense = 0
+        var webFix = 0
         val seen = HashSet<String>()
         for (el in images) {
             val obj = el.jsonObject
@@ -142,17 +143,25 @@ class AssetGuardrailTest {
                 }
                 "Unlicense" -> unlicense++
             }
+            if (obj["origin"]?.jsonPrimitive?.content == "web-fix") {
+                webFix++
+                assertEquals("main", role)
+                assertTrue("web-fix 条目应有 site", !obj["site"]?.jsonPrimitive?.content.isNullOrBlank())
+                assertTrue("web-fix 条目应有 note", !obj["note"]?.jsonPrimitive?.content.isNullOrBlank())
+            }
         }
         assertEquals(374, main)
         assertEquals(172, extra)
-        assertEquals(25, unknownWeb)
-        assertEquals(352, unlicense)
+        // 封面成品图替换 41 道后：unknown (web) 25→63，Unlicense 352→320（主封面 41 道原来源改为 unknown (web)）
+        assertEquals(63, unknownWeb)
+        assertEquals(320, unlicense)
+        assertEquals(41, webFix)
         // 与 recipes.json 的 cover.images 总数一致
         val recipesFile = json.decodeFromString(
             RecipesFile.serializer(),
             File(assets(), AssetPaths.RECIPES).readText(Charsets.UTF_8),
         )
         assertEquals(546, recipesFile.recipes.sumOf { it.cover.images.size })
-        assertEquals(25, recipesFile.recipes.count { it.mainCoverImage?.license == "unknown (web)" })
+        assertEquals(63, recipesFile.recipes.count { it.mainCoverImage?.license == "unknown (web)" })
     }
 }

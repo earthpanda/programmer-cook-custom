@@ -566,7 +566,7 @@ class PackUpdateFlowTest {
         assertFalse(loaded.fellBackToBuiltin)
         assertTrue(loaded.pack.isBuiltin)
         assertEquals("builtin-v1", loaded.pack.packId)
-        assertEquals(3, loaded.pack.packVersion)
+        assertEquals(4, loaded.pack.packVersion)
         assertEquals(374, loaded.repository.recipeCount)
         assertEquals(PackLocation.BUILTIN_ASSETS, packs.activePack().location)
         assertTrue("回滚后仓库读到内置 374 道菜", loaded.repository.allRecipes().any { it.name == "拔丝土豆" })

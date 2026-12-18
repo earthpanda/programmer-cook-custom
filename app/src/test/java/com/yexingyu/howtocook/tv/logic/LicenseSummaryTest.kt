@@ -41,15 +41,16 @@ class LicenseSummaryTest {
     @Test
     fun statsMatchDataSnapshot() {
         val stats = LicenseSummary.stats(repo.allRecipes())
-        // 主封面 374 张（按 license-audit 实测口径）：Unlicense 180 / CC BY-SA 88 / CC BY 50 / CC0 27 / 公有领域 4 / unknown (web) 25
+        // 主封面 374 张（v0.3.0 封面成品图替换 41 道后口径）：Unlicense 148 / CC BY-SA 88 / CC BY 48 / CC0 23 / 公有领域 4 / unknown (web) 63
+        //（替换前：Unlicense 180 / CC BY-SA 88 / CC BY 50 / CC0 27 / 公有领域 4 / unknown (web) 25；41 道主封面 origin=web-fix → unknown (web)）
         assertEquals(374, stats.mainTotal)
         assertEquals(546, stats.allImages)
-        assertEquals(180, stats.unlicense)
+        assertEquals(148, stats.unlicense)
         assertEquals(88, stats.ccBySa)
-        assertEquals(50, stats.ccBy)
-        assertEquals(27, stats.cc0)
+        assertEquals(48, stats.ccBy)
+        assertEquals(23, stats.cc0)
         assertEquals(4, stats.publicDomain)
-        assertEquals(25, stats.unknownWeb)
+        assertEquals(63, stats.unknownWeb)
         assertEquals(0, stats.other)
         assertEquals(
             374,
@@ -57,7 +58,7 @@ class LicenseSummaryTest {
         )
         val line = LicenseSummary.summaryLine(stats)
         assertEquals(
-            "主封面 374 张：Unlicense 180 · CC BY-SA 88 · CC BY 50 · CC0 27 · 公有领域 4 · 网页来源未标注 25",
+            "主封面 374 张：Unlicense 148 · CC BY-SA 88 · CC BY 48 · CC0 23 · 公有领域 4 · 网页来源未标注 63",
             line,
         )
         assertFalse("汇总文案不得出现食材字样", line.contains("食材"))
@@ -71,7 +72,7 @@ class LicenseSummaryTest {
         val repoLine = LicenseSummary.coverLine(repoDish)
         assertTrue(repoLine, repoLine.contains("封面来源：HowToCook contributors · Unlicense"))
         assertTrue(repoLine, repoLine.contains("来源页 github.com"))
-        // 2) unknown (web) 25 张：不编造作者 / 许可，明示「网络检索图片 · 许可未标注（仅作菜品示意图）」
+        // 2) unknown (web) 63 张（原 25 + 封面成品图替换 41）：不编造作者 / 许可，明示「网络检索图片 · 许可未标注（仅作菜品示意图）」
         val unknownDish = all.first { it.mainCoverImage?.license == "unknown (web)" }
         val unknownLine = LicenseSummary.coverLine(unknownDish)
         assertTrue(unknownLine, unknownLine.contains("网络检索图片 · 许可未标注（仅作菜品示意图）"))
@@ -105,9 +106,9 @@ class LicenseSummaryTest {
         assertEquals(listOf("菜谱内容", "封面许可", "网页图说明", "逐图署名", "估算声明", "免责说明"), labels)
         val values = rows.map { it.second }
         assertTrue(values[0].contains("Unlicense"))
-        assertTrue(values[1].contains("Unlicense 180"))
-        assertTrue(values[1].contains("网页来源未标注 25"))
-        assertTrue(values[2].startsWith("25 张主封面来自网页检索"))
+        assertTrue(values[1].contains("Unlicense 148"))
+        assertTrue(values[1].contains("网页来源未标注 63"))
+        assertTrue(values[2].startsWith("63 张主封面来自网页检索"))
         assertTrue(values[3].contains("546 张") && values[3].contains("attribution.json"))
         assertTrue(values[4].contains("估算"))
         assertTrue(values[5].contains("无隶属关系"))

@@ -10,7 +10,7 @@ import java.io.File
 /**
  * 多源 + 菜单数据包（MenuPack）预留单测：
  * - Recipe / SearchEntry 的 sourceId 默认值、uid = sourceId:id 规则、多源合并去重；
- * - MenuPackRepository 返回内置包（builtin-v1 / packVersion 3 / howtocook）并能加载 374 条菜谱；
+ * - MenuPackRepository 返回内置包（builtin-v1 / packVersion 4 / howtocook）并能加载 374 条菜谱；
  * - 外部数据包（filesDir/packs/<packId>/）按 packVersion 覆盖内置包、同版本不覆盖；
  * - 封面等相对路径按数据包根解析。
  */
@@ -66,8 +66,8 @@ class MenuPackRepositoryTest {
         val builtin = packs.builtinPack
         assertTrue(builtin.isBuiltin)
         assertEquals("builtin-v1", builtin.packId)
-        // v0.3.0：内置包数据升级为清洗后数据，packVersion 2 -> 3
-        assertEquals(3, builtin.packVersion)
+        // v0.3.0：内置包数据升级 packVersion 2 -> 3（W2 清洗）-> 4（封面成品图替换 41 道）
+        assertEquals(4, builtin.packVersion)
         assertEquals("howtocook", builtin.primarySourceId)
         assertEquals(374, builtin.recipeCount)
         assertEquals("howtocook", builtin.primarySource.sourceId)
@@ -116,7 +116,7 @@ class MenuPackRepositoryTest {
         val manifestFile = File(dataDir, "menu-pack.json")
         try {
             manifestFile.writeText(
-                """{"schemaVersion":1,"packId":"builtin-v1","packVersion":4,"sourceId":"howtocook",""" +
+                """{"schemaVersion":1,"packId":"builtin-v1","packVersion":5,"sourceId":"howtocook",""" +
                     """"name":"外部热更新包","generatedAt":"2026-12-20T00:00:00+08:00","minAppVersion":1,""" +
                     """"recipeCount":0,"sha256":"abc123","sources":[{"sourceId":"howtocook","recipeCount":0}]}""",
                 Charsets.UTF_8,
@@ -125,14 +125,14 @@ class MenuPackRepositoryTest {
             val external = packs.externalPacks()
             assertEquals(1, external.size)
             assertEquals(PackLocation.EXTERNAL_DIR, external[0].location)
-            assertEquals(4, external[0].packVersion)
+            assertEquals(5, external[0].packVersion)
             assertEquals("abc123", external[0].manifest.sha256)
             assertEquals(1, external[0].manifest.minAppVersion)
 
             // 外部包版本更高 → 覆盖内置包成为活动包
             val active = packs.activePack()
             assertEquals(PackLocation.EXTERNAL_DIR, active.location)
-            assertEquals(4, active.packVersion)
+            assertEquals(5, active.packVersion)
             assertEquals(packDir.absolutePath, active.rootDir!!.absolutePath)
 
             // 外部包资源路径按包根解析
@@ -146,9 +146,9 @@ class MenuPackRepositoryTest {
             val unknown = MenuPackRepository(DirectoryAssetSource(assetsRoot()), tmp) { "no-such-pack" }
             assertEquals(PackLocation.EXTERNAL_DIR, unknown.activePack().location)
 
-            // 版本不高于内置（内置=3，外部同为 3）时不覆盖：仍用内置包
+            // 版本不高于内置（内置=4，外部同为 4）时不覆盖：仍用内置包
             manifestFile.writeText(
-                """{"schemaVersion":1,"packId":"builtin-v1","packVersion":3,"sources":[{"sourceId":"howtocook"}]}""",
+                """{"schemaVersion":1,"packId":"builtin-v1","packVersion":4,"sources":[{"sourceId":"howtocook"}]}""",
                 Charsets.UTF_8,
             )
             val tie = MenuPackRepository(DirectoryAssetSource(assetsRoot()), tmp)

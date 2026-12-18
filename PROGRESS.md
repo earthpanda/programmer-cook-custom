@@ -1664,6 +1664,103 @@ test：新增 `ui/UiComplianceTest.kt`（**10 条**）；`logic/RecipeFiltersTes
 
 ---
 
+## v0.3.0 封面成品图替换合入（41 道，最终重建，versionCode 仍 12）
+
+> 输入：`collab/run_ac674e8d8ebd/images-v030-fix/cover-fix-manifest.json`（41 条 replaced / keep 0 / missing 0）+ `out/covers/*.webp` 41 张 480×270 + `out/covers/full/*.webp` 41 张 960×540；`report.md`（来源站点与许可）。
+> 合入脚本：`verify/v030-coverfix/merge_covers.py`（幂等可重跑；原文件与旧封面备份 `verify/v030-coverfix/backup/`；摘要 `cover-merge-summary.json`）。**未 git、未操作盒子、未动其余 333 道封面。**
+
+### 1. 封面文件（82 个覆盖，748 总数不变）
+
+- 按 manifest 把 41 张 480×270 覆盖到 `assets/covers/<cover.file 文件名>`、41 张 960×540 覆盖到 `covers/full/<cover.fullFile 文件名>`（文件名与 recipes 当前 `cover.file/fullFile` 一致；每张字节数 = manifest `bytes480/bytes960`）。
+- 合并前后 748 个 WebP 逐文件哈希对比：**变化恰为 82 个（41 卡 + 41 大图），无增删**；其余 333 道（666 文件）逐字节未动；`covers/` 374 + `covers/full/` 374 = 748。
+
+### 2. 41 道清单（manifest index / 菜名 / slug）
+
+| # | 菜名 | slug | 原判定 | 来源站点 |
+|---:|---|---|---|---|
+| 13 | 蚝油三鲜菇 | vegetable_dish__蚝油三鲜菇__蚝油三鲜菇 | RAW | mbd.baidu.com |
+| 15 | 红烧冬瓜 | vegetable_dish__红烧冬瓜__红烧冬瓜 | UNCERTAIN | www.bilibili.com |
+| 36 | 凉拌木耳 | vegetable_dish__凉拌木耳__凉拌木耳 | RAW | www.bilibili.com |
+| 47 | 手撕包菜 | vegetable_dish__手撕包菜__手撕包菜 | RAW | www.douguo.com |
+| 52 | 蒜蓉炒芹菜 | vegetable_dish__蒜蓉炒芹菜__蒜蓉炒芹菜 | RAW | baike.baidu.com |
+| 85 | 桂林十八酿 | meat_dish__桂林十八酿__桂林十八酿 | WRONG | news.guilinlife.com |
+| 97 | 徽派红烧肉 | meat_dish__徽派红烧肉__徽派红烧肉 | RAW | mwx.douguo.com |
+| 98 | 回锅肉 | meat_dish__回锅肉__回锅肉 | RAW | www.bilibili.com |
+| 101 | 煎烤羊排 | meat_dish__煎烤羊排__煎烤羊排 | UNCERTAIN | www.douguo.com |
+| 106 | 茭白炒肉 | meat_dish__茭白炒肉__茭白炒肉 | RAW | baijiahao.baidu.com |
+| 112 | 空气炸锅脆皮现腌炸鸡 | meat_dish__空气炸锅脆皮现腌炸鸡__空气炸锅脆皮现腌炸鸡 | UNCERTAIN | www.baicaio.com |
+| 118 | 荔枝肉 | meat_dish__荔枝肉__荔枝肉 | RAW | weibo.com |
+| 125 | 梅菜扣肉 | meat_dish__梅菜扣肉__梅菜扣肉 | RAW | mbd.baidu.com |
+| 130 | 黔式腊肠娃娃菜 | meat_dish__黔式腊肠娃娃菜__黔式腊肠娃娃菜 | RAW | www.xiachufang.com |
+| 142 | 台式卤肉饭 | meat_dish__台式卤肉饭__台式卤肉饭 | RAW | www.360kuai.com |
+| 144 | 糖醋排骨 | meat_dish__糖醋排骨__糖醋排骨 | UNCERTAIN | jiankang.pai-hang-bang.cn |
+| 179 | 蛏抱蛋 | aquatic__蛏抱蛋__蛏抱蛋 | RAW | www.xiachufang.com |
+| 184 | 红烧鱼 | aquatic__红烧鱼 | UNCERTAIN | k.sina.com.cn |
+| 192 | 清蒸鲈鱼 | aquatic__清蒸鲈鱼__清蒸鲈鱼 | RAW | pic.360.com |
+| 193 | 清蒸生蚝 | aquatic__清蒸生蚝 | UNCERTAIN | www.xiachufang.com |
+| 196 | 蒜蓉虾 | aquatic__蒜蓉虾__蒜蓉虾 | UNCERTAIN | mwx.douguo.com |
+| 198 | 糖醋鲤鱼 | aquatic__糖醋鲤鱼__糖醋鲤鱼 | RAW | baijiahao.baidu.com |
+| 200 | 香煎翘嘴鱼 | aquatic__香煎翘嘴鱼__香煎翘嘴鱼 | UNCERTAIN | ditu.so.com |
+| 215 | 手抓饼 | breakfast__手抓饼 | RAW | item.m.jd.com |
+| 217 | 苏格兰蛋 | breakfast__苏格兰蛋__苏格兰蛋 | UNCERTAIN | weibo.com |
+| 250 | 可乐炒饭 | staple__可乐炒饭 | UNCERTAIN | www.xiachufang.com |
+| 263 | 披萨饼皮 | staple__披萨饼皮__披萨饼皮 | UNCERTAIN | baijiahao.baidu.com |
+| 268 | 陕西油泼面 | staple__陕西油泼面__陕西油泼面 | RAW | mbd.baidu.com |
+| 275 | 西红柿鸡蛋挂面 | staple__西红柿鸡蛋挂面__西红柿鸡蛋挂面 | RAW | k.sina.com.cn |
+| 278 | 扬州炒饭 | staple__扬州炒饭__扬州炒饭 | WRONG | dy.163.com |
+| 298 | 炸薯条 | semi-finished__炸薯条__炸薯条 | — | 见 manifest |
+| 303 | 勾芡香菇汤 | soup__勾芡香菇汤__勾芡香菇汤 | — | 见 manifest |
+| 336 | 奇异果菠菜特调 | drink__奇异果菠菜特调__奇异果菠菜特调 | — | 见 manifest |
+| 340 | 泰国手标红茶 | drink__泰国手标红茶__泰国手标红茶 | — | 见 manifest |
+| 346 | 草莓酱 | condiment__草莓酱__草莓酱 | — | 见 manifest |
+| 347 | 葱油 | condiment__葱油 | — | 见 manifest |
+| 353 | 油酥 | condiment__油酥 | — | 见 manifest |
+| 365 | 玛格丽特饼干 | dessert__玛格丽特饼干__玛格丽特饼干 | — | 见 manifest |
+| 366 | 魔芋蛋糕 | dessert__魔芋蛋糕__魔芋蛋糕 | — | 见 manifest |
+| 367 | 戚风蛋糕 | dessert__戚风蛋糕__戚风蛋糕 | — | 见 manifest |
+| 373 | 芋泥雪媚娘 | dessert__芋泥雪媚娘__芋泥雪媚娘 | — | 见 manifest |
+
+（完整 41 条含 `index/dish/slug/site/prevVerdict` 快照见 `verify/v030-coverfix/cover-merge-summary.json`；来源站点分布：xiachufang 系 11、baidu 系 9、bilibili 3、douguo 系 5、weibo 2、sina 2 等 20 个站点。）
+
+### 3. 数据改动
+
+- **`recipes.json`**（3,058,569 B，sha256 `8bd150aeecc908e7bb6e13cc4c01a470eec113e72d6868073de993a5670870b5`）——41 条只改封面相关：
+  - `cover.images[0]`：`file` 不变；`origin:"web-fix"`、`sourceStatus:"bundled"`、`sourcePageUrl`=manifest.sourcePageUrl、`directImageUrl`=manifest.imageUrl、`author:"网页来源未署名"`、`license:"unknown (web)"`、`licenseUrl:null`、`downloadedAt:"2026-12-18"`、`width:480,height:270`、`bytes`=manifest.bytes480、`alt`=菜名；
+  - `cover.sourcePath` 改为替换原图（manifest `rawFile`，如 `raw/vegetable_dish__蚝油三鲜菇__蚝油三鲜菇/01.jpg`）；`cover.file/fullFile/width/height` 不变；
+  - **旧多图附加条目保留**（`cover.images[1..]` 仍为原仓库 Unlicense 参考图，`covers/extra/` 本就不入包，仅用于署名清单）→ `cover.images` 总数仍 546（main 374 + extra 172）；
+  - `coverStatus` 仍 `has-cover`；菜名 / slug / uid / 其余字段不变；不增删菜。
+- **`attribution.json`**（281,814 B，sha256 `32c564df521cdd77b36b196b81184a9f950cd55b4c9eec9927557d34da71c64a`）：41 条主封面条目 `origin=web-fix`、`author=网页来源未署名`、`license=unknown (web)`、`licenseUrl=null`、`sourcePageUrl`=新来源页，并新增 `site`（来源域名）与 `note`（许可说明：网页公开图片，来源页面未标注明确许可，仅记录来源页与原图直链，仅作菜品示意图）；`counts` 重算：
+  - 主封面：Unlicense **148**（原 180）· CC BY-SA 88 · CC BY **48**（原 50）· CC0 **23**（原 27）· 公有领域 4 · **unknown (web) 63**（原 25）；
+  - 全部图片（546）：Unlicense **320**（原 352）· unknown (web) **63**；total 546 / main 374 / extra 172 不变（41 道原许可分布：Unlicense 32、CC0 4、CC BY 4.0 1、CC BY 2.0 1、unknown (web) 3）。
+- **`menu-pack.json`**：`packVersion 3 → 4`（964 B，sha256 `d2823b01200f6daa6599a986b0076fe37f6d09d005ae38a891d82eb214c8096e`；`packId` 仍 `builtin-v1`、`recipeCount 374`）；`search-index.json`（`053bf86c…`）/ `tips.json`（`674e8d9a…`）/ `placeholder.json`（`eec55bc3…`）未动。
+- `LicenseSummary`（设置「关于与许可」动态统计）随数据变化：summaryLine 变为「主封面 374 张：Unlicense 148 · CC BY-SA 88 · CC BY 48 · CC0 23 · 公有领域 4 · 网页来源未标注 63」，网页图说明 63 张——无需改代码。
+
+### 4. 测试（185 → 186 条全绿）
+
+- `LicenseSummaryTest`：统计 148/88/48/23/4/63、summaryLine 与 aboutRows 数字同步更新；
+- `RecipeRepositoryTest`（22 → **23 条**）：新增 `coverFix41MainCoversUseNewWebFixSourceAndFiles`（41 道名单 + web-fix/author/license/downloadedAt/alt/bytes==实际卡片封面大小/sourcePath/coverStatus；其余 333 道 origin 不变；images 总数 546；unknown (web) 63）；`w3…` 统计快照数字更新；`builtinMenuPackVersionIs4With374Recipes`（v4）；
+- `AssetGuardrailTest`：attribution 546 / main 374 / extra 172 / unknown (web) **63** / Unlicense **320** / web-fix 41（均带 site+note）；recipes unknown (web) 计数 63；内置包 v4；374 / 374 has-cover / 748 文件 / 无测试菜保持；
+- `MenuPackRepositoryTest`：内置 v4、外部更高 v5、同版本 v4 不覆盖；`PackUpdateFlowTest`：回滚内置 v4；
+- 合计 **186 条全绿**（0 failures / 0 errors）；主代码未改、既有 4 条警告不变。
+
+### 5. 最终构建与归档（versionCode 12 / 0.3.0）
+
+- `:app:testDebugUnitTest`（186）+ `:app:assembleDebug` + `:app:assembleRelease` 全过（离线 / no-daemon / in-process）。
+- **`HowToCookTV_v0.3.0-release.apk`**：**34,790,457 B**，SHA-256 `aa536be726efa8bfd810646757b12cc1023a9abedec08f4f512084ed756557c7`
+  - vc12 / 0.3.0；签名 `07d651dfa63af6685b515fd1ac8a048a0d80b39d67328bfa03ed9d9696e62fc7`；release manifest 无 `usesCleartextTraffic`；权限 INTERNET / ACCESS_NETWORK_STATE / REQUEST_INSTALL_PACKAGES；
+    FileProvider `com.yexingyu.howtocook.tv.fileprovider`（`grantUriPermissions=true` + `FILE_PROVIDER_PATHS`）保留；BuildConfig `PACK_MANIFEST_URL=…/releases/download/menu-packs/pack-manifest.json`、`APP_UPDATE_MANIFEST_URL=…/releases/latest/download/update.json`；
+    dex：`HowToCookTV/0.3.0` 1、`releases/latest/download/update.json` 1、`releases/download/menu-packs/pack-manifest.json` 1、`releases/latest/download/pack-manifest` 0、`HowToCookAppUpdate` 1、`10.192.` 0、`kuaishou/Kuaishou/dongpiandi/Lantern/testkitchen` 0。
+- **`HowToCookTV_v0.3.0-debug.apk`**：**36,911,153 B**，SHA-256 `001f34b2bc47076837b8b63275bd237380262127c4474d2bb408bb8c717cf33f`（vc12/0.3.0；debug cleartext 保留）。
+- APK 内 assets 754（debug 与 release 逐字节相同）：covers 748（374 + 374；与上一版 0.3.0 相比变化恰 82 文件、无增删）；`recipes.json` `8bd150ae…`、`attribution.json` `32c564df…`、`menu-pack.json`（v4）`d2823b01…`、`search-index.json` `053bf86c…`、`tips.json` `674e8d9a…`、`placeholder.json` `eec55bc3…`；测试菜关键字 0 命中。
+
+### 6. 未解决 / 发布注意
+
+1. **`update.json` 必须用最终 release APK 真值**：`size=34790457`、`sha256=aa536be726efa8bfd810646757b12cc1023a9abedec08f4f512084ed756557c7`（v0.3.0 Release 与 `menu-packs` Release 的 `make_latest=false` 规则不变）。
+2. 41 张替换封面许可均为 `unknown (web)`（来源网页公开图片、未标注明确许可，仅作菜品示意图；`sourcePageUrl`/`directImageUrl`/`site`/`note` 已记录）；如需可商用素材需另行替换。
+3. 未 git（推送由协调者）；未操作盒子；真机封面显示 / 自更新 / 面板复验待 W5。
+
+---
+
 ## v0.3.0 App 自更新「检查应用更新」（WP1.8–10，同名重建，versionCode 仍 12）
 
 > 依据：`release-plan-v030.md` §1.7（签名与 update.json）与 WP1 8–10。只读参考团队旧更新实现（KuaishouTV updater）后**自写自有命名**

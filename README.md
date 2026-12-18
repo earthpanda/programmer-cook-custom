@@ -4,7 +4,7 @@
 数据、封面全部随 APK 打包，**离线可用**；联网只用于可选的「菜单数据包更新检查」（启动后台检查 + 设置页手动检查，失败静默、离线跳过）。
 
 - 包名 / applicationId：`com.yexingyu.howtocook.tv`
-- 版本：`0.3.0`（versionCode 12；0.2.9 W4 UI 整改之后 → **0.3.0 W2 内容清洗合入**：374 道菜谱正文清洗（Markdown 残留归零、附加内容 318/56 → 314/60、步骤 3548 不变）、分段编号展示规范（`阶段 S · 第 N 步 / 共 T 步` + 标题独立第二行 / 详情 `阶段 S · 标题`）、WP4.4 来源与许可（374 条 source*/license* 字段、详情页「来源与许可」、设置页「关于与许可」许可统计 + `assets/data/attribution.json` 546 张逐图署名）、WP4.5 估算标注（`约 X 分钟` / `约 N 大卡（估算）`）、内置包 `packVersion 3`、`AssetGuardrailTest` 护栏 + W2 `guardrail_scan.py` 16/16 PASS、**App 自更新「检查应用更新」（update.json → 镜像优先 4 段并行下载 → 校验 size/SHA-256/包名/版本/minSdk/签名 → FileProvider 安装跳转）**）
+- 版本：`0.3.0`（versionCode 12；0.2.9 W4 UI 整改之后 → **0.3.0 W2 内容清洗合入**：374 道菜谱正文清洗（Markdown 残留归零、附加内容 318/56 → 314/60、步骤 3548 不变）、分段编号展示规范（`阶段 S · 第 N 步 / 共 T 步` + 标题独立第二行 / 详情 `阶段 S · 标题`）、WP4.4 来源与许可（374 条 source*/license* 字段、详情页「来源与许可」、设置页「关于与许可」许可统计 + `assets/data/attribution.json` 546 张逐图署名）、WP4.5 估算标注（`约 X 分钟` / `约 N 大卡（估算）`）、`AssetGuardrailTest` 护栏 + W2 `guardrail_scan.py` 16/16 PASS、**App 自更新「检查应用更新」（update.json → 镜像优先 4 段并行下载 → 校验 size/SHA-256/包名/版本/minSdk/签名 → FileProvider 安装跳转）**、**封面成品图替换 41 道（origin=web-fix，unknown (web) 25 → 63，内置包 `packVersion 4`）**）
 - minSdk 26 / targetSdk 35 / compileSdk 37，Kotlin 17 toolchain
 - 视觉方向：**深色暖调**（深炭底 `#17120F` + 灶火橙 `#FF7A2F` 点缀）
 - 依赖：leanback 1.2.0、recyclerview 1.4.0、core-ktx 1.13.1、activity-ktx 1.9.3、
@@ -399,7 +399,7 @@ pack-v3.zip
 3. **来源与许可（WP4.4）**：
    - 374 条菜谱补齐：`sourceId="howtocook"`、`sourceUrl=https://github.com/Anduin2017/HowToCook/blob/d9766cbe…/<sourcePath>`、`sourceAuthor="HowToCook contributors"`、`license="Unlicense"`、`licenseName="The Unlicense（公有领域）"`、`licenseUrl="https://unlicense.org/"`、`sourceCommit`、`sourceRepo`、`sourceOrigin="repo"`（`Recipe` 新增 `sourceCommit/sourceRepo/sourceOrigin` 可选字段 + `mainCoverImage`）；25 张 `unknown (web)` 主封面 `author` 标注「网页来源未署名」（不编造作者/许可链接，`licenseUrl` 保持空，`sourcePageUrl` 保留可追溯）；
    - 详情页右栏底部新增「来源与许可」区块：菜谱来源 / 原文链接 / 封面署名（Unlicense → `HowToCook contributors · Unlicense`；CC BY / CC BY-SA → `© 作者 · 许可（同许可共享）`；unknown (web) → `网络检索图片 · 许可未标注（仅作菜品示意图）`）/ 估算声明 / 逐图署名清单路径；
-   - 设置页「关于与许可」改为动态数据：菜谱内容 / **封面许可统计（主封面 374：Unlicense 180 · CC BY-SA 88 · CC BY 50 · CC0 27 · 公有领域 4 · 网页来源未标注 25）** / 网页图说明（25 张）/ 逐图署名（546 张，`assets/data/attribution.json`）/ 估算声明 / 免责说明 / 更新说明；
+   - 设置页「关于与许可」改为动态数据：菜谱内容 / **封面许可统计（主封面 374；封面成品图替换 41 道后：Unlicense 148 · CC BY-SA 88 · CC BY 48 · CC0 23 · 公有领域 4 · 网页来源未标注 63）** / 网页图说明（63 张）/ 逐图署名（546 张，`assets/data/attribution.json`）/ 估算声明 / 免责说明 / 更新说明；
    - 纯逻辑 `logic/LicenseSummary.kt`（`stats` / `summaryLine` / `coverLine` / `detailLines` / `aboutRows` / `hostOf`）+ `LicenseSummaryTest` 5 条（分组映射 / 统计快照 / 四类署名文案 / 关于页行 / 合成样本）。
 4. **估算标注（WP4.5，与 W4 规则保持一致）**：`RecipeMeta` 统一文案——时长 `约 30 分钟` / `约 1 小时` / `约 1 小时 30 分钟`（估算值带「约」）；卡路里 `约 252 大卡（估算）`；**时长缺失（75/374 道）：卡片副信息省略时长只留难度（W4-08 保持），Hero / 详情 / 做饭顶栏明示「时长未知」**（`estimate-audit.md` §3 口径）；详情页与关于页均带估算声明（「卡路里与制作时长为估算值，仅供参考，不构成营养或健康建议」）；GHCP 面板 9 卡卡路里同步为 `约 N 大卡（估算）`。`RecipeMetaTest` 4 → **5 条**、`RecipeFiltersTest` 4 条（≥60 分钟按小时）、`PanelSnapshotTest` 文案同步。
 5. **测试菜护栏**：新增 `data/AssetGuardrailTest` **3 条**（扫描 `app/src/main/assets`：374 条 / 374 has-cover / 占位 0 / 卡片封面 374 / full 374 / 全 WebP / `testkitchen|Adonis|Golden Sunrise|测试菜|sample:true` 0 命中 / uid·slug·name·id 唯一 / 无夹具混入 `pack-fixture`·`menu-pack.zip` / 内置包 `builtin-v1` v3 374 / search-index 374 对应 / `attribution.json` 546 张许可齐全）；并实际运行 W2 工具：`guardrail_scan.py --target app/src/main/assets` → **PASS (16/16)**（`verify/v030-merge/guardrail-assets.txt`）；`clean_content.py assert` 对 W2 原始 cleaned 对清洗前备份 → **31/31 通过**（`assert-cleaned-vs-backup.txt`）；合入后 assets 与 cleaned 的差异仅为 WP4.4 字段 / `searchText` 重建 / unknown (web) 作者标注，故 W2 的 D7（结构 drift）在 merged 上不适用（记录 `assert-after-merge.txt`）。
@@ -422,11 +422,31 @@ pack-v3.zip
 5. **安装跳转**（`data/AppUpdateInstaller.kt`）：`FileProvider`（`androidx.core.content.FileProvider`，authority `${applicationId}.fileprovider` = `com.yexingyu.howtocook.tv.fileprovider`，`res/xml/app_update_paths.xml` 仅暴露 `cache/app-updates/`）→ 未授权「安装未知应用」时跳 `Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES`（返回 NeedPermission，设置页提示授权后重试）→ 已授权 `ACTION_VIEW` + MIME `application/vnd.android.package-archive` + `FLAG_GRANT_READ_URI_PERMISSION`（无 Activity 时退回 `ACTION_INSTALL_PACKAGE`）；Manifest 新增 `REQUEST_INSTALL_PACKAGES`。
 6. **设置页「更新」组新增应用自更新区**（保留 W4 5 分组与焦点顺序）：`应用版本` 行 `v0.3.0 (12)`、`应用更新` 状态行（未检查 / 正在检查应用更新… / 已是最新（当前 v0.3.0）/ 发现新版本 vX.Y.Z（当前 0.3.0）/ 失败原因 / 正在下载 43% · 1234 KB/s / 正在校验安装包… / 已校验并调起系统安装器）、`[检查应用更新]`（loading spinner + 进行中禁用 + 失败变「重试」）、下载中显示 `[取消下载]` 并自动聚焦；确认弹窗 `[更新] [稍后]`；与「检查菜单更新」各用独立 busy 状态与文案；初始焦点仍是「检查菜单更新」，焦点链：返回 ↓ → 检查菜单更新 ↓ → 检查应用更新（↔ 取消下载）↓ → 回滚（如有）→ 清空最近 → 清空收藏。
 7. **单测**：新增 `data/AppUpdateTest` **17 条**（清单六字段合法/逐项非法原因、同/旧版本 UpToDate、apkUrl 12 种越界、sha/size 边界、镜像派生与顺序（清单原地址优先 / APK 镜像优先 / 非 GitHub 只原地址 / 线路名）、4 段区间连续无重叠/阈值/`Range` 头、低速判定（6 秒窗、120 KB/s 边界、512 KB 终段保护）、速度/百分比/下一线路、检查协调器镜像回退与 404 文案与超时/DNS 映射与非法清单不重试、25s 预算超时收缩、下载协调器低速/失败换镜像与全失败与取消不换线路、校验规则 9 种失败映射、Manifest/FileProvider/provider_paths/build.gradle/品牌词 0 命中/设置页双入口区分）；总计 **185 条全绿**（168 + 17）。
-8. **重建归档**（versionCode 12 / 0.3.0 不变）：`testDebugUnitTest` 185 条、`assembleDebug`、`assembleRelease` 全过（主代码仅既有 4 条警告）。
+8. **重建归档**（versionCode 12 / 0.3.0 不变；后续又合入封面成品图替换并再次重建，**最终 APK 字节/sha256 见下一节**）：`testDebugUnitTest` 185 条、`assembleDebug`、`assembleRelease` 全过（主代码仅既有 4 条警告）。
    - `HowToCookTV_v0.3.0-release.apk`：**34,268,876 B**，SHA-256 `bac7afe1e2a028cf651502baed5da36c687b3054d4af50cb6214c354b8adc105`（vc12/0.3.0、签名 `07d651df…62fc7`、无 `usesCleartextTraffic`、权限含 `REQUEST_INSTALL_PACKAGES`、`FileProvider` authority `com.yexingyu.howtocook.tv.fileprovider` + `grantUriPermissions=true` + `xml/app_update_paths`（release 资源优化重命名为 `res/Tm.xml`，内容为 `cache-path app_updates → app-updates/`）；dex 含 `releases/latest/download/update.json`、`HowToCookAppUpdate`、`app_update_paths`、`.fileprovider`，无 `releases/latest/download/pack-manifest`、无 `10.192.`、无 `kuaishou/快手/Lantern/dongpiandi`、无 `testkitchen`）；
    - `HowToCookTV_v0.3.0-debug.apk`：**36,150,132 B**，SHA-256 `cecb4585f19edfc415e0f15eab4332e35270af83fcdb4445a2aa410ba29259f6`（vc12/0.3.0、debug cleartext 保留、`res/xml/app_update_paths.xml` 原路径存在）。
-   - 数据未动：`recipes.json` sha `7b650fe7…`、`attribution.json` `f35ea086…`、`menu-pack.json` `206d53d7…`（v3/374）、`search-index.json` `053bf86c…`、covers 748 文件与 0.2.9 逐字节相同、debug/release 的 754 个 app assets 完全一致、测试菜 0。
+   - 数据未动（自更新重建时；封面替换后最终值见下一节）：`recipes.json` sha `7b650fe7…`、`attribution.json` `f35ea086…`、`menu-pack.json` `206d53d7…`（v3/374）、`search-index.json` `053bf86c…`、covers 748 文件与 0.2.9 逐字节相同、debug/release 的 754 个 app assets 完全一致、测试菜 0。
 9. **未验证 / 待发布**：App 内自更新「旧版 → 下载 → 安装 → 重开 versionName=0.3.0」需 W5 主盒实测（本轮不操作盒子）；`update.json` 与 Release 上传由 W1 完成（`size/sha256` 必须与最终 release APK 真值一致）；未授权安装未知来源的系统授权页跳转、低速换镜像的真实镜像行为、镜像下载 4 段并行实际速度待主盒确认。
+
+## 0.3.0 封面成品图替换合入（41 道，最终重建，vc12）
+
+> 依据 `collab/run_ac674e8d8ebd/images-v030-fix/cover-fix-manifest.json`（41 条 replaced / keep 0 / missing 0）与 `report.md`；
+> 合入脚本 `verify/v030-coverfix/merge_covers.py`（幂等；备份 `verify/v030-coverfix/backup/`；摘要 `cover-merge-summary.json`）。
+> 不 git、不操作盒子。
+
+1. **覆盖 82 个封面文件**：41 张 480×270（`out/covers/*.webp`）与 41 张 960×540（`out/covers/full/*.webp`）按 manifest 名单覆盖到 `assets/covers/<cover.file 文件名>` 与 `covers/full/<cover.fullFile 文件名>`（文件名与 recipes 当前 `cover.file/fullFile` 一致）；其余 **333 道（666 文件）逐字节未动**；共 374 + 374 = 748 文件（合并前后哈希快照对比：变化恰为 41 卡 + 41 大图 = 82，无增删；每张字节数 = manifest `bytes480/bytes960`）。
+2. **`recipes.json`（41 条主封面）**：`cover.images[0]` → `origin:"web-fix"`、`sourceStatus:"bundled"`、`sourcePageUrl`=manifest.sourcePageUrl、`directImageUrl`=manifest.imageUrl、`author:"网页来源未署名"`、`license:"unknown (web)"`、`licenseUrl:null`、`downloadedAt:"2026-12-18"`、`width:480,height:270`、`bytes`=manifest.bytes480、`alt`=菜名；`cover.sourcePath` 改为替换原图（manifest.rawFile）；`cover.file/fullFile` 不变；**旧多图附加条目保留**（`cover.images[1..]` 仍为原仓库 Unlicense 参考图，不入包，仅作署名清单记录——因此 `images` 总数仍 546：main 374 + extra 172）；`coverStatus` 仍 `has-cover`；菜名 / slug / uid / 其余 30 余字段不变，不增删菜。合并后 `recipes.json` = 3,058,569 B，sha256 `8bd150aeecc908e7bb6e13cc4c01a470eec113e72d6868073de993a5670870b5`。
+3. **`attribution.json`**：41 条主封面条目的 `origin/author/license/licenseUrl/sourcePageUrl` 改为新来源，并新增 `site`（来源域名）与 `note`（许可说明：网页公开图片、来源页未标注明确许可、仅作菜品示意图）；重算 `counts`（`total 546 / main 374 / extra 172`；主封面 `Unlicense 148 · unknown (web) 63 · CC BY-SA 88 · CC BY 48 · CC0 23 · 公有领域 4`）；`generatedAt` 与 `note` 更新。合并后 281,814 B，sha256 `32c564df521cdd77b36b196b81184a9f950cd55b4c9eec9927557d34da71c64a`。
+4. **许可统计变化**（`LicenseSummary` 动态计算，设置页「关于与许可」自动随数据变化）：
+   - 主封面：Unlicense 180 → **148**、CC BY 50 → **48**、CC0 27 → **23**、unknown (web) 25 → **63**（CC BY-SA 88 / 公有领域 4 不变；41 道原许可分布：Unlicense 32、CC0 4、CC BY 4.0 1、CC BY 2.0 1、unknown (web) 3）；
+   - 全部图片（546）：Unlicense 352 → **320**、unknown (web) 25 → **63**；44 行汇总 = 「主封面 374 张：Unlicense 148 · CC BY-SA 88 · CC BY 48 · CC0 23 · 公有领域 4 · 网页来源未标注 63」，网页图说明「63 张主封面来自网页检索…」。
+5. **内置包**：`assets/data/menu-pack.json` `packVersion 3 → 4`（`packId` 仍 `builtin-v1`、`recipeCount 374`、`generatedAt` 更新）；`search-index.json` / `tips.json` / `placeholder.json` 未动。
+6. **测试**（185 → **186 条全绿**）：`LicenseSummaryTest` 统计与文案断言改 148/88/48/23/4/63（含 summaryLine 与 aboutRows）；`RecipeRepositoryTest` 新增 `coverFix41MainCoversUseNewWebFixSourceAndFiles`（41 道名单逐条核对 web-fix 来源 / author / license / downloadedAt / bytes==实际卡片文件大小 / alt / sourcePath，其余 333 道 origin 不变、images 总数 546、unknown (web) 63）+ `builtinMenuPackVersionIs4With374Recipes` + 统计快照数字；`AssetGuardrailTest`（374 条 / 374 has-cover / 748 文件 / 无测试菜 / 无非 WebP）+ attribution 546 / main 374 / extra 172 / unknown 63 / Unlicense 320 / web-fix 41（均带 site+note）；`MenuPackRepositoryTest` 内置 v4、外部更高 v5、同版本 v4 不覆盖；`PackUpdateFlowTest` 回滚内置 v4。
+7. **最终构建与归档**（`versionCode=12` / `versionName="0.3.0"`）：`:app:testDebugUnitTest` 186 条全绿、`:app:assembleDebug`、`:app:assembleRelease` 全过。
+   - **`HowToCookTV_v0.3.0-release.apk`：34,790,457 B，SHA-256 `aa536be726efa8bfd810646757b12cc1023a9abedec08f4f512084ed756557c7`**（vc12/0.3.0；签名 `07d651df…62fc7`；release manifest 无 `usesCleartextTraffic`；权限 INTERNET / ACCESS_NETWORK_STATE / REQUEST_INSTALL_PACKAGES；FileProvider `com.yexingyu.howtocook.tv.fileprovider` + `grantUriPermissions=true` + `xml/app_update_paths` 保留；BuildConfig：`PACK_MANIFEST_URL=…/releases/download/menu-packs/pack-manifest.json`、`APP_UPDATE_MANIFEST_URL=…/releases/latest/download/update.json`；dex 无 `10.192.` / `releases/latest/download/pack-manifest` / `kuaishou` / `dongpiandi` / `Lantern` / `testkitchen`）；
+   - **`HowToCookTV_v0.3.0-debug.apk`：36,911,153 B，SHA-256 `001f34b2bc47076837b8b63275bd237380262127c4474d2bb408bb8c717cf33f`**（vc12/0.3.0；debug cleartext 保留）；
+   - APK 内 assets：754 个（debug 与 release 逐字节相同）；covers 748（374 + 374），与上一版 0.3.0 相比变化恰 82 文件、无增删；`recipes.json` `8bd150ae…`、`attribution.json` `32c564df…`、`menu-pack.json`（v4）`d2823b01…`、`search-index.json` `053bf86c…`、`tips.json` `674e8d9a…`、`placeholder.json` `eec55bc3…`；测试菜关键字 0 命中。
+8. **发布注意**：`update.json` 的 `size`/`sha256` 必须用最终 release APK 真值（`34,790,457` / `aa536be7…57c7`）；41 道替换封面许可均为 `unknown (web)`（网页公开图片、来源未标注许可，仅作菜品示意图，sourcePageUrl/imageUrl/site/note 已记录；如需可商用素材需另行替换）。
 
 ## 目录结构
 
@@ -447,8 +467,8 @@ pack-v3.zip
         ├── main/
         │   ├── AndroidManifest.xml                # 7 个 Activity、TV banner、LEANBACK_LAUNCHER、landscape、无触摸屏；INTERNET + ACCESS_NETWORK_STATE + REQUEST_INSTALL_PACKAGES；GHCP meta-data / BIND_CONTENT service / howtocooktv VIEW filter / PanelCoverProvider / FileProvider(fileprovider)
         │   ├── assets/
-        │   │   ├── data/{recipes,search-index,menu-pack,placeholder,tips,attribution}.json   # recipes v0.3.0 清洗 + 来源/许可；menu-pack v3；attribution 546 张逐图署名
-        │   │   ├── covers/*.webp                  # 374 张卡片封面 480×270（0.2.3 起全量）
+        │   │   ├── data/{recipes,search-index,menu-pack,placeholder,tips,attribution}.json   # recipes v0.3.0 清洗 + 来源/许可 + 41 道 web-fix 封面；menu-pack v4；attribution 546 张逐图署名（web-fix 41 带 site/note）
+        │   │   ├── covers/*.webp                  # 374 张卡片封面 480×270（0.2.3 起全量；0.3.0 替换其中 41 张成品图，其余 333 张未动）
         │   │   └── covers/full/*.webp             # 374 张详情大图 960×540（0.2.3 起全量）
         │   ├── java/com/yexingyu/howtocook/tv/
         │   │   ├── HowToCookApplication.kt        # 进程级 RecipeRepository + UserStore + PackStore/更新协调器单例（数据包切换/回滚重载）
@@ -523,8 +543,8 @@ pack-v3.zip
         └── test/
             ├── resources/pack-fixture/            # 单测夹具：2 道测试菜 zip（pack-v3.zip）+ pack-manifest*.json + 解包后的 JSON/封面
             └── java/com/yexingyu/howtocook/tv/
-                ├── data/RecipeRepositoryTest.kt       # 22 条（含全量封面 + 补图硬规则 + W2 清洗事实/来源许可字段 + 基线只允许文本与许可字段差异）
-                ├── data/AssetGuardrailTest.kt         # 3 条（测试菜护栏：374 条 / 374 has-cover / 占位 0 / 封面 374+374 / 关键字 0 命中 / 内置包 v3 / attribution.json 546）
+                ├── data/RecipeRepositoryTest.kt       # 23 条（含全量封面 + 补图硬规则 + W2 清洗事实/来源许可字段 + 基线只允许文本与许可字段差异 + 封面成品图替换 41 道核对）
+                ├── data/AssetGuardrailTest.kt         # 3 条（测试菜护栏：374 条 / 374 has-cover / 占位 0 / 封面 374+374 / 关键字 0 命中 / 内置包 v4 / attribution.json 546（unknown 63 / Unlicense 320 / web-fix 41））
                 ├── data/AppUpdateTest.kt              # 17 条（清单六字段校验 / 镜像顺序 / 4 段规划 / 低速换镜像 / 检查与下载协调器 / 校验规则 / Manifest+FileProvider+品牌护栏）
                 ├── data/PlaceholderPaletteTest.kt     # 3 条
                 ├── data/UserStoreTest.kt              # 10 条（含旧 recipeId → uid 迁移）
@@ -563,7 +583,7 @@ set ANDROID_HOME=C:\Android\sdk
 gradlew.bat --no-daemon --console=plain --offline -Pkotlin.incremental=false ^
   -Pkotlin.compiler.execution.strategy=in-process :app:assembleDebug > build-logs\assembleDebug.log 2>&1
 
-:: 单测（当前 185 条）
+:: 单测（当前 186 条）
 gradlew.bat --no-daemon --console=plain --offline -Pkotlin.incremental=false ^
   -Pkotlin.compiler.execution.strategy=in-process :app:testDebugUnitTest > build-logs\testDebugUnitTest.log 2>&1
 ```
@@ -571,7 +591,7 @@ gradlew.bat --no-daemon --console=plain --offline -Pkotlin.incremental=false ^
 > 日志重定向建议用 `cmd /c "... > log 2>&1"`：PowerShell 的 `*>` 写 UTF-16LE 且会按控制台宽度折行，读编译错误时会断行。
 
 产物：`app/build/outputs/apk/debug/app-debug.apk`、`app/build/outputs/apk/release/app-release.apk`。
-本轮归档（v0.3.0 含 P0 修复 + 自更新重建）：`C:\ks02\github-apk-sources\02-apks\HowToCookTV_v0.3.0-release.apk`（versionCode 12 / 0.3.0，**34,268,876 B**，SHA-256 `bac7afe1e2a028cf651502baed5da36c687b3054d4af50cb6214c354b8adc105`；W2 清洗 + 分段编号 + 来源许可 + 估算标注 + GHCP 快照显式 `protocolMajor:1` + App 自更新；固定 tag 菜单 URL / `releases/latest/download/update.json` 应用更新 URL、无明文、无测试菜）与 `HowToCookTV_v0.3.0-debug.apk`（**36,150,132 B**，SHA-256 `cecb4585f19edfc415e0f15eab4332e35270af83fcdb4445a2aa410ba29259f6`）；v0.2.9（`HowToCookTV_v0.2.9-debug.apk`，35,753,111 B，SHA-256 `88ebed19…e38e`；W4 UI 整改）、v0.2.8（35,755,080 B，SHA-256 `5fd95830…a2a73`；GHCP 面板 + 深链）、v0.2.7（**35,579,189 B**，SHA-256 `eec94492…53da4`）、v0.2.6（35,569,303 B，`0c9e91fe…1fecab`）、v0.2.5（35,562,944 B，`be59acd2…c306f`）、v0.2.4（35,681,736 B，`56e0e1a2…5ab92`）与 v0.2.3 / v0.2.2 / v0.2.1 / v0.2.0 保留作对照。
+本轮归档（**最终 v0.3.0**：W2 清洗 + 分段编号 + 来源许可 + 估算标注 + GHCP 快照 P0 修复 + App 自更新 + 封面成品图替换 41 道）：`C:\ks02\github-apk-sources\02-apks\HowToCookTV_v0.3.0-release.apk`（versionCode 12 / 0.3.0，**34,790,457 B**，SHA-256 `aa536be726efa8bfd810646757b12cc1023a9abedec08f4f512084ed756557c7`；固定 tag 菜单 URL / `releases/latest/download/update.json` 应用更新 URL、无明文、无测试菜）与 `HowToCookTV_v0.3.0-debug.apk`（**36,911,153 B**，SHA-256 `001f34b2bc47076837b8b63275bd237380262127c4474d2bb408bb8c717cf33f`）；v0.2.9（`HowToCookTV_v0.2.9-debug.apk`，35,753,111 B，SHA-256 `88ebed19…e38e`；W4 UI 整改）、v0.2.8（35,755,080 B，SHA-256 `5fd95830…a2a73`；GHCP 面板 + 深链）、v0.2.7（**35,579,189 B**，SHA-256 `eec94492…53da4`）、v0.2.6（35,569,303 B，`0c9e91fe…1fecab`）、v0.2.5（35,562,944 B，`be59acd2…c306f`）、v0.2.4（35,681,736 B，`56e0e1a2…5ab92`）与 v0.2.3 / v0.2.2 / v0.2.1 / v0.2.0 保留作对照。
 
 ## 签名
 
@@ -588,8 +608,8 @@ debug 与 release 共用同一个 `signingConfig`（`signingConfigs.create("shar
 
 ## 数据与本地存储
 
-- 菜谱数据源为 `seed/export-out/` 的原导出（**0.3.0 起**在此基础上合入 W2 内容清洗：Markdown 残留归零、附加内容 314 有 + 60 无、段标题去序号，并补齐来源/许可字段——合入由 `verify/v030-merge/merge_w2.py` 幂等完成）；0.2.3 起补入 197 道菜的本地封面（v1+v2 补充图 162 张 + 网页图 32 张 + 仓库候选图 3 张），`recipes.json` 374 条 / 10 分类 / **374 有封面 + 0 占位**（`coverStatus` 全为 `has-cover`），`assets/covers/` 374 张 480×270 + `covers/full/` 374 张 960×540（0.3.0 与 0.2.9 逐字节相同）；`covers/extra/`（172 张）不入包；`assets/data/menu-pack.json` 为内置数据包清单（`builtin-v1` / **packVersion 3** / howtocook / 374）；新增 `assets/data/attribution.json`（546 张逐图署名）。
-  - 封面来源与许可写在每条 `cover.images[]`（`origin` = `repo` / `supplement-v1` / `supplement-v2` / `web-search` / `repo-candidate`；`license` = 各自 CC 许可 / Unlicense / `unknown (web)`；25 张网页图 `author` 统一为「网页来源未署名」，`licenseUrl` 保持空）；许可统计见 `LicenseSummary`（主封面：Unlicense 180 / CC BY-SA 88 / CC BY 50 / CC0 27 / 公有领域 4 / unknown (web) 25）。
+- 菜谱数据源为 `seed/export-out/` 的原导出（**0.3.0 起**在此基础上合入 W2 内容清洗：Markdown 残留归零、附加内容 314 有 + 60 无、段标题去序号，并补齐来源/许可字段——合入由 `verify/v030-merge/merge_w2.py` 幂等完成；随后按 `images-v030-fix/cover-fix-manifest.json` 替换 **41 道封面成品图**——合入由 `verify/v030-coverfix/merge_covers.py` 幂等完成）；0.2.3 起补入 197 道菜的本地封面（v1+v2 补充图 162 张 + 网页图 32 张 + 仓库候选图 3 张），`recipes.json` 374 条 / 10 分类 / **374 有封面 + 0 占位**（`coverStatus` 全为 `has-cover`），`assets/covers/` 374 张 480×270 + `covers/full/` 374 张 960×540（封面替换后其中 41 道（82 文件）为新成品图，见 `verify/v030-coverfix/`）；`covers/extra/`（172 张）不入包；`assets/data/menu-pack.json` 为内置数据包清单（`builtin-v1` / **packVersion 4** / howtocook / 374）；`assets/data/attribution.json`（546 张逐图署名，41 条主封面 origin=`web-fix` 带 `site`/`note`）。
+  - 封面来源与许可写在每条 `cover.images[]`（`origin` = `repo` / `supplement-v1` / `supplement-v2` / `web-search` / `repo-candidate` / **`web-fix`**；`license` = 各自 CC 许可 / Unlicense / `unknown (web)`；63 张网页图（原 25 + 成品图替换 41）`author` 统一为「网页来源未署名」，`licenseUrl` 保持空）；许可统计见 `LicenseSummary`（主封面：Unlicense 148 / CC BY-SA 88 / CC BY 48 / CC0 23 / 公有领域 4 / unknown (web) 63）。
   - **补图 / 清洗硬规则**：补图只改 `cover` / `coverStatus`；W2 清洗只改展示文本（summary / calculation / additional / ingredients 文本 / ingredientsRaw / tools 文本 / steps 文本、段标题、chars）与 `searchText`，并新增来源/许可字段——与 `seed/export-out/recipes.json` 逐条对比其余字段不变，单测 `w2CleaningOnlyChangesTextAndLicenseFieldsVsExportBaseline` / `w3CleanedDataFactsSourceLicenseCompleteAndNoMarkdownResidue` / `AssetGuardrailTest` 固化。
 - **多源 + 菜单数据包预留**（详见 `PROGRESS.md` §9）：
   - 菜谱/搜索条目带 `sourceId`（默认 `howtocook`）、`sourceUrl`/`sourceAuthor`/`license`/`licenseName`/`licenseUrl`（缺字段取默认值），全局键 `uid = sourceId + ":" + id`；
@@ -644,5 +664,6 @@ token、安全边距、字号、焦点态取自 `seed/ia-docs/tv-design-rules.md
 - GHCP 面板只做 9 卡 `media_grid`（旧宿主回落 `media_row` 6 卡）；面板块图的最终渲染（焦点环颜色、`showCaption` 渐变、图标 / 缩略图观感）由宿主控制，需上机核对。
 - 0.2.9 W4 整改未上机验证（按约定本轮不操作盒子）：安全区 / 顶栏 / 分类侧栏 / 设置页 ScrollView 焦点滚动 / 搜索页尾词对齐需主盒截图复验（W4-14 留协调者 / W5）；控件高度 22–25 设计 dp 仍低于 44 Android dp（W4-23 保持未改）；Hero kicker「今晚吃什么」与面板 `daily` 口径待协调者定（W4-25）。
 - 0.3.0：外部 `menu-pack.zip` / `pack-manifest.json` 仍是旧（未清洗）数据，需 W1/W2 重打并重算 sha256/size；未改导出层 `export.py`（源头修复见 `out/export-py-notes.md`）；`image-audit.md` 换图未做；4 篇空 `summary`、13 对重复步骤等源数据瑕疵保留；真机 / 主盒复验待协调者安排。
-- 0.3.0 自更新：`update.json` 与 `v0.3.0` Release（APK + update.json 同 Release、`/releases/latest` 指向 v0.3.0、`menu-packs` Release 设 `make_latest=false`）由 W1 发布；App 内「检查应用更新 → 下载 → 安装 → 重开 0.3.0」与「安装未知应用」授权页待 W5 主盒实测；低速换镜像 / 4 段并行实际速度待主盒确认。
+- 0.3.0 自更新：`update.json` 与 `v0.3.0` Release（APK + update.json 同 Release、`/releases/latest` 指向 v0.3.0、`menu-packs` Release 设 `make_latest=false`）由 W1 发布；**`update.json` 的 size/sha256 必须用最终 release APK（34,790,457 B / `aa536be7…57c7`）真值**；App 内「检查应用更新 → 下载 → 安装 → 重开 0.3.0」与「安装未知应用」授权页待 W5 主盒实测；低速换镜像 / 4 段并行实际速度待主盒确认。
+- 0.3.0 封面：41 道成品图替换封面许可均为 `unknown (web)`（来源网页公开图片、未标注明确许可，仅作菜品示意图；sourcePageUrl/imageUrl/site/note 已记录，逐图见 `attribution.json`）；如需可商用素材需另行替换；主封面许可统计随之为 Unlicense 148 / CC BY-SA 88 / CC BY 48 / CC0 23 / 公有领域 4 / 网页来源未标注 63。
 - 详见 `PROGRESS.md`「v0.3.0 合入 W2 清洗/护栏/许可」「0.2.9 W4 UI 整改」「0.2.8 GHCP 面板 + 深链」「0.2.7 搜索页改版」「0.2.7 补充：检查更新 404/超时修复」「0.2.6 小修复包」与「0.2.5 菜单数据包更新链路」。
