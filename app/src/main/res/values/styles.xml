@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      字阶资源（tv-design-rules #7–#14、#45）：
+      正文 ≥18sp、次要 ≥14sp、最小 12sp 仅角标；不用 Light/Thin 字重（深底细笔画会发虚）。
+      行高 1.35–1.5。
+    -->
+
+    <!-- 顶部品牌字（首页左上 HowToCook TV） -->
+    <style name="TextAppearance.HowToCook.Brand" parent="@android:style/TextAppearance.Material.Title">
+        <item name="android:textSize">28sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textColor">@color/on_surface</item>
+    </style>
+
+    <!-- 浏览页主标题 44sp -->
+    <style name="TextAppearance.HowToCook.BrowseTitle" parent="@android:style/TextAppearance.Material.Headline">
+        <item name="android:textSize">44sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textColor">@color/on_surface</item>
+    </style>
+
+    <!-- 详情页菜名 40sp -->
+    <style name="TextAppearance.HowToCook.DetailTitle" parent="@android:style/TextAppearance.Material.Headline">
+        <item name="android:textSize">40sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textColor">@color/on_surface</item>
+        <item name="android:lineSpacingMultiplier">1.2</item>
+    </style>
+
+    <!-- 首页 Hero 菜名 28sp -->
+    <style name="TextAppearance.HowToCook.HeroName" parent="@android:style/TextAppearance.Material.Title">
+        <item name="android:textSize">28sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textColor">@color/on_surface</item>
+    </style>
+
+    <!-- 详情区块标题 22sp -->
+    <style name="TextAppearance.HowToCook.SectionTitle" parent="@android:style/TextAppearance.Material.Title">
+        <item name="android:textSize">22sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textColor">@color/on_surface</item>
+    </style>
+
+    <!-- 首页行标题 20sp -->
+    <style name="TextAppearance.HowToCook.RowTitle" parent="@android:style/TextAppearance.Material.Title">
+        <item name="android:textSize">20sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textColor">@color/on_surface</item>
+    </style>
+
+    <!-- 顶部导航 / 频道栏 16sp -->
+    <style name="TextAppearance.HowToCook.Nav" parent="@android:style/TextAppearance.Material.Subhead">
+        <item name="android:textSize">16sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textColor">@color/on_surface</item>
+    </style>
+
+    <!-- 卡片标题 16sp -->
+    <style name="TextAppearance.HowToCook.CardTitle" parent="@android:style/TextAppearance.Material.Subhead">
+        <item name="android:textSize">16sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textColor">@color/on_surface</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+    </style>
+
+    <!-- 正文 18sp -->
+    <style name="TextAppearance.HowToCook.Body" parent="@android:style/TextAppearance.Material.Body1">
+        <item name="android:textSize">18sp</item>
+        <item name="android:textColor">@color/on_surface</item>
+        <item name="android:lineSpacingMultiplier">1.4</item>
+    </style>
+
+    <!-- 正文（次要色）18sp -->
+    <style name="TextAppearance.HowToCook.BodySecondary" parent="@android:style/TextAppearance.Material.Body1">
+        <item name="android:textSize">18sp</item>
+        <item name="android:textColor">@color/on_surface_variant</item>
+        <item name="android:lineSpacingMultiplier">1.4</item>
+    </style>
+
+    <!-- 次要信息 14sp -->
+    <style name="TextAppearance.HowToCook.Secondary" parent="@android:style/TextAppearance.Material.Caption">
+        <item name="android:textSize">14sp</item>
+        <item name="android:textColor">@color/on_surface_variant</item>
+    </style>
+
+    <!-- 角标 / 徽标 14sp -->
+    <style name="TextAppearance.HowToCook.Badge" parent="@android:style/TextAppearance.Material.Caption">
+        <item name="android:textSize">14sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textColor">@color/on_surface_variant</item>
+    </style>
+
+    <!-- 绝对下限 12sp：仅用于角标 -->
+    <style name="TextAppearance.HowToCook.MicroBadge" parent="@android:style/TextAppearance.Material.Caption">
+        <item name="android:textSize">12sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textColor">@color/on_surface_variant</item>
+    </style>
+
+    <!-- 做饭模式步骤正文 32sp（>120 字降 28sp） -->
+    <style name="TextAppearance.HowToCook.CookStep" parent="@android:style/TextAppearance.Material.Headline">
+        <item name="android:textSize">32sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textColor">@color/on_surface</item>
+        <item name="android:lineSpacingMultiplier">1.35</item>
+    </style>
+
+    <style name="TextAppearance.HowToCook.CookStepLong" parent="@android:style/TextAppearance.Material.Headline">
+        <item name="android:textSize">28sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textColor">@color/on_surface</item>
+        <item name="android:lineSpacingMultiplier">1.35</item>
+    </style>
+
+    <!-- 底部提示条 14sp -->
+    <style name="TextAppearance.HowToCook.HintBar" parent="@android:style/TextAppearance.Material.Caption">
+        <item name="android:textSize">14sp</item>
+        <item name="android:textColor">@color/on_surface_variant</item>
+    </style>
+</resources>

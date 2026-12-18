@@ -1,0 +1,81 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-20T10:00:00+08:00",
+  "count": 2,
+  "t9Map": {},
+  "matching": "fixture",
+  "entries": [
+    {
+      "id": "test_dish/测试菜一/测试菜一",
+      "sourceId": "testkitchen",
+      "name": "测试菜一",
+      "asciiId": "test-dish-1",
+      "aliases": [],
+      "pinyin": "ceshicaiyi",
+      "initials": "cscy",
+      "t9": "23724297",
+      "initialsT9": "27297",
+      "category": "test_dish",
+      "categoryName": "测试菜",
+      "ingredients": [
+        "测试食材"
+      ],
+      "tools": [
+        "测试锅"
+      ],
+      "difficulty": 1,
+      "calories": 120,
+      "estimatedMinutes": 5,
+      "hasCover": true,
+      "tags": [
+        "测试"
+      ]
+    },
+    {
+      "id": "test_dish/测试菜二/测试菜二",
+      "sourceId": "testkitchen",
+      "name": "测试菜二",
+      "asciiId": "test-dish-2",
+      "aliases": [],
+      "pinyin": "ceshicaier",
+      "initials": "csce",
+      "t9": "23724237",
+      "initialsT9": "2723",
+      "category": "test_dish",
+      "categoryName": "测试菜",
+      "ingredients": [
+        "测试食材",
+        "测试调料"
+      ],
+      "tools": [
+        "测试锅"
+      ],
+      "difficulty": 2,
+      "calories": 200,
+      "estimatedMinutes": 8,
+      "hasCover": true,
+      "tags": [
+        "测试"
+      ]
+    }
+  ],
+  "ingredientFacets": [
+    {
+      "key": "测试食材",
+      "count": 2
+    },
+    {
+      "key": "测试调料",
+      "count": 1
+    }
+  ],
+  "hotKeywords": [
+    {
+      "keyword": "测试菜一",
+      "hits": 1,
+      "ids": [
+        "test_dish/测试菜一/测试菜一"
+      ]
+    }
+  ]
+}

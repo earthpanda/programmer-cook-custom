@@ -1,0 +1,226 @@
+{
+  "schemaVersion": 1,
+  "sourceId": "testkitchen",
+  "generatedAt": "2026-12-20T10:00:00+08:00",
+  "categories": [
+    {
+      "key": "test_dish",
+      "nameZh": "测试菜",
+      "icon": "",
+      "order": 0,
+      "count": 2
+    }
+  ],
+  "recipes": [
+    {
+      "id": "test_dish/测试菜一/测试菜一",
+      "slug": "test_dish__测试菜一",
+      "asciiId": "test-dish-1",
+      "name": "测试菜一",
+      "h1Title": "测试菜一",
+      "category": "test_dish",
+      "categoryName": "测试菜",
+      "sourcePath": "test_dish/测试菜一.md",
+      "sourceId": "testkitchen",
+      "sourceUrl": "https://example.invalid/test-kitchen",
+      "sourceAuthor": "Fixture Author",
+      "license": "CC0-1.0",
+      "licenseName": "CC0 1.0 Universal",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "readmeOrder": 1,
+      "summary": "单测夹具菜谱一（仅用于本地单测，不进入 APK 数据包与当前 374 道菜单）。",
+      "difficulty": 1,
+      "difficultyRaw": "★",
+      "calories": 120,
+      "caloriesRaw": "约 120 千卡",
+      "estimatedMinutes": 5,
+      "estimatedTimeSource": "fixture",
+      "coverStatus": "has-cover",
+      "cover": {
+        "file": "covers/test_dish__测试菜一-480.webp",
+        "fullFile": "covers/full/test_dish__测试菜一-960.webp",
+        "width": 480,
+        "height": 270,
+        "images": [
+          {
+            "file": "covers/test_dish__测试菜一-480.webp",
+            "origin": "fixture",
+            "license": "CC0-1.0",
+            "sourceStatus": "bundled",
+            "width": 480,
+            "height": 270,
+            "alt": "测试菜一"
+          }
+        ]
+      },
+      "ingredients": [
+        {
+          "title": "主料",
+          "type": "main",
+          "items": [
+            "测试食材 100g"
+          ]
+        }
+      ],
+      "ingredientsRaw": [
+        "测试食材 100g"
+      ],
+      "tools": [
+        "测试锅"
+      ],
+      "calculation": {
+        "rawLines": [],
+        "servingHint": null,
+        "scalable": false,
+        "baseServings": null
+      },
+      "steps": {
+        "sections": [
+          {
+            "title": null,
+            "steps": [
+              {
+                "index": 0,
+                "sectionIndex": 0,
+                "rawIndexInSection": 0,
+                "sectionTitle": null,
+                "text": "把测试食材放进测试锅。",
+                "chars": 10
+              }
+            ]
+          }
+        ],
+        "flat": [
+          {
+            "index": 0,
+            "sectionIndex": 0,
+            "rawIndexInSection": 0,
+            "sectionTitle": null,
+            "text": "把测试食材放进测试锅。",
+            "chars": 10
+          }
+        ]
+      },
+      "search": {
+        "pinyin": "ceshicaiyi",
+        "initials": "cscy",
+        "t9": "23724297",
+        "initialsT9": "27297"
+      },
+      "searchText": "测试菜一 测试食材 测试锅",
+      "aliases": [],
+      "tags": [
+        "测试"
+      ]
+    },
+    {
+      "id": "test_dish/测试菜二/测试菜二",
+      "slug": "test_dish__测试菜二",
+      "asciiId": "test-dish-2",
+      "name": "测试菜二",
+      "h1Title": "测试菜二",
+      "category": "test_dish",
+      "categoryName": "测试菜",
+      "sourcePath": "test_dish/测试菜二.md",
+      "sourceId": "testkitchen",
+      "sourceUrl": "https://example.invalid/test-kitchen",
+      "sourceAuthor": "Fixture Author",
+      "license": "CC0-1.0",
+      "licenseName": "CC0 1.0 Universal",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "readmeOrder": 2,
+      "summary": "单测夹具菜谱二（仅用于本地单测，不进入 APK 数据包与当前 374 道菜单）。",
+      "difficulty": 2,
+      "difficultyRaw": "★★",
+      "calories": 200,
+      "caloriesRaw": "约 200 千卡",
+      "estimatedMinutes": 8,
+      "estimatedTimeSource": "fixture",
+      "coverStatus": "has-cover",
+      "cover": {
+        "file": "covers/test_dish__测试菜二-480.webp",
+        "fullFile": "covers/full/test_dish__测试菜二-960.webp",
+        "width": 480,
+        "height": 270,
+        "images": [
+          {
+            "file": "covers/test_dish__测试菜二-480.webp",
+            "origin": "fixture",
+            "license": "CC0-1.0",
+            "sourceStatus": "bundled",
+            "width": 480,
+            "height": 270,
+            "alt": "测试菜二"
+          }
+        ]
+      },
+      "ingredients": [
+        {
+          "title": "主料",
+          "type": "main",
+          "items": [
+            "测试食材 50g"
+          ]
+        },
+        {
+          "title": "调料",
+          "type": "seasoning",
+          "items": [
+            "测试调料 5g"
+          ]
+        }
+      ],
+      "ingredientsRaw": [
+        "测试食材 50g",
+        "测试调料 5g"
+      ],
+      "tools": [
+        "测试锅"
+      ],
+      "calculation": {
+        "rawLines": [],
+        "servingHint": null,
+        "scalable": false,
+        "baseServings": null
+      },
+      "steps": {
+        "sections": [
+          {
+            "title": null,
+            "steps": [
+              {
+                "index": 0,
+                "sectionIndex": 0,
+                "rawIndexInSection": 0,
+                "sectionTitle": null,
+                "text": "把测试食材和测试调料拌匀。",
+                "chars": 12
+              }
+            ]
+          }
+        ],
+        "flat": [
+          {
+            "index": 0,
+            "sectionIndex": 0,
+            "rawIndexInSection": 0,
+            "sectionTitle": null,
+            "text": "把测试食材和测试调料拌匀。",
+            "chars": 12
+          }
+        ]
+      },
+      "search": {
+        "pinyin": "ceshicaier",
+        "initials": "csce",
+        "t9": "23724237",
+        "initialsT9": "2723"
+      },
+      "searchText": "测试菜二 测试食材 测试调料 测试锅",
+      "aliases": [],
+      "tags": [
+        "测试"
+      ]
+    }
+  ]
+}

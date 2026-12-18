@@ -1,0 +1,290 @@
+package com.yexingyu.howtocook.tv.logic
+
+import com.yexingyu.howtocook.tv.data.RecipeRepositoryTest
+import kotlinx.serialization.json.Json
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import java.net.URLDecoder
+
+/**
+ * GHCP media_grid 9 卡快照单测（0.2.8，v2 映射；纯 Kotlin，不联网）：
+ * 9 项齐全 / 字段与长度合规 / 两组 group / ≤ 65,536 字节 / ttl=60 / 图片 content:// 合法 /
+ * 无数据静态兜底 / 旧宿主回落 media_row / 文本清洗与截断 / 封面 URI 与文件名安全。
+ */
+class PanelSnapshotTest {
+
+    private val pkg = "com.yexingyu.howtocook.tv"
+    private val activity = "com.yexingyu.howtocook.tv/.MainActivity"
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+        explicitNulls = false
+    }
+
+    private fun decode(text: String): PanelSnapshot = json.decodeFromString(PanelSnapshot.serializer(), text)
+
+    private fun dish(name: String, difficulty: Int = 2, calories: Int = 252, file: String = name): PanelDish =
+        PanelDish(
+            name = name,
+            difficulty = difficulty,
+            calories = calories,
+            coverCardUri = PanelCoverUris.cardUri(pkg, "covers/${file}-480.webp"),
+            coverFullUri = PanelCoverUris.fullUri(pkg, "covers/full/${file}-960.webp"),
+        )
+
+    private fun richInputs(): PanelInputs = PanelInputs(
+        dateKey = 20261218,
+        activityComponent = activity,
+        daily = dish("西红柿炒鸡蛋", 2, 252),
+        tonight = dish("可乐鸡翅", 3, 960),
+        continueDish = dish("麻婆豆腐", 3, 476),
+        continueStep = 12,
+        continueTotal = 13,
+        continuePercent = 92,
+        categories = listOf(
+            PanelCategoryInput("meat_dish", "荤菜", 111, PanelCoverUris.cardUri(pkg, "covers/宫保鸡丁-480.webp")),
+            PanelCategoryInput("vegetable_dish", "素菜", 65, PanelCoverUris.cardUri(pkg, "covers/酸辣土豆丝-480.webp")),
+            PanelCategoryInput("soup", "汤与粥", 24, PanelCoverUris.cardUri(pkg, "covers/紫菜蛋花汤-480.webp")),
+        ),
+        catalogCount = 374,
+        catalogCoverUri = PanelCoverUris.cardUri(pkg, "covers/拔丝土豆-480.webp"),
+        favoriteCount = 12,
+        favoriteCoverUri = PanelCoverUris.cardUri(pkg, "covers/菠菜炒鸡蛋-480.webp"),
+        recentCount = 5,
+        recentCoverUri = PanelCoverUris.cardUri(pkg, "covers/芋泥雪媚娘-480.webp"),
+        fallbackCoverUri = PanelCoverUris.cardUri(pkg, "covers/拔丝土豆-480.webp"),
+    )
+
+    @Test
+    fun buildsNineCardV2GridSnapshotWithinLimits() {
+        val text = PanelSnapshotBuilder.build(richInputs(), mediaGridSupported = true)
+        val bytes = text.toByteArray(Charsets.UTF_8).size
+        assertTrue("快照 UTF-8 应 ≤ 65536 字节（实际 $bytes）", bytes <= PanelSnapshotBuilder.MAX_BYTES)
+        assertFalse("紧凑 JSON 不应带换行", text.contains('\n'))
+        assertFalse(text.contains("null"))
+
+        val snap = decode(text)
+        assertEquals(1, snap.protocolMajor)
+        assertEquals("howtocooktv-grid-20261218", snap.snapshotId)
+        assertTrue(snap.snapshotId.isNotBlank() && snap.snapshotId.length <= 80)
+        assertEquals("media_grid", snap.template)
+        assertEquals("今天吃什么", snap.title)
+        assertEquals("personal", snap.privacy)
+        assertEquals(60, snap.ttlSeconds)
+        assertTrue(snap.ttlSeconds in 1..300)
+        assertEquals(9, snap.items.size)
+        assertEquals(9, snap.items.map { it.id }.distinct().size)
+
+        // 1 主卡 lead：今晚吃什么（真实封面 + 菜名 + 难度/卡路里）
+        val lead = snap.items[0]
+        assertEquals("tonight", lead.id)
+        assertEquals("可乐鸡翅", lead.title)
+        assertEquals("今晚吃什么 · ★★★ · 约 960 大卡（估算）", lead.subtitle)
+        assertEquals("howtocooktv://tonight", lead.actionId)
+        assertTrue(lead.image!!.startsWith("content://$pkg.covers/cover/full/"))
+        assertNull(lead.showCaption)
+        assertNull(lead.group)
+
+        // 2 叠卡：今日推荐（与首页 Hero 同 yyyyMMdd 种子）
+        val daily = snap.items[1]
+        assertEquals("daily", daily.id)
+        assertEquals("西红柿炒鸡蛋", daily.title)
+        assertEquals("今日推荐 · ★★ · 约 252 大卡（估算）", daily.subtitle)
+        assertEquals("howtocooktv://daily", daily.actionId)
+        assertEquals(true, daily.showCaption)
+
+        // 3 叠卡：继续做饭（步骤 x/y · 百分比）
+        val cont = snap.items[2]
+        assertEquals("continue", cont.id)
+        assertEquals("继续做饭", cont.title)
+        assertEquals("麻婆豆腐 · 步骤 12/13 · 92%", cont.subtitle)
+        assertEquals("howtocooktv://continue", cont.actionId)
+        assertEquals(true, cont.showCaption)
+
+        // 4–6 第 3 列列表：分类（荤菜 / 素菜 / 汤与粥）
+        val categories = snap.items.subList(3, 6)
+        assertEquals(listOf("cat-meat_dish", "cat-vegetable_dish", "cat-soup"), categories.map { it.id })
+        assertEquals(listOf("荤菜", "素菜", "汤与粥"), categories.map { it.title })
+        assertEquals(listOf("111 道菜", "65 道菜", "24 道菜"), categories.map { it.subtitle })
+        assertEquals(
+            listOf(
+                "howtocooktv://category/meat_dish",
+                "howtocooktv://category/vegetable_dish",
+                "howtocooktv://category/soup",
+            ),
+            categories.map { it.actionId },
+        )
+        assertTrue(categories.all { it.group == "分类" })
+
+        // 7–9 第 4 列列表：快捷入口（0.2.8 口径更新：第 1 项 「全部菜谱」→ howtocooktv://catalog）
+        val shortcuts = snap.items.subList(6, 9)
+        assertEquals(listOf("catalog", "favorites", "recent"), shortcuts.map { it.id })
+        assertEquals(listOf("全部菜谱", "我的收藏", "最近观看"), shortcuts.map { it.title })
+        assertEquals("共 374 道 · 全部分类", shortcuts[0].subtitle)
+        assertEquals("已收藏 12 道", shortcuts[1].subtitle)
+        assertEquals("最近看过 5 道", shortcuts[2].subtitle)
+        assertEquals(
+            listOf(
+                "howtocooktv://catalog",
+                "howtocooktv://favorites",
+                "howtocooktv://recent",
+            ),
+            shortcuts.map { it.actionId },
+        )
+        assertTrue(shortcuts.all { it.group == "快捷入口" })
+        // 0.3.0 口径：面板快照不再暴露「按食材」入口（卡片 / actionId 都不出现）
+        assertFalse("快照不应再出现按食材入口", text.contains("mode=ingredient"))
+        assertFalse("快照不应再出现「按食材」文案", text.contains("按食材"))
+        assertFalse("快照不应再出现 search? 入口", text.contains("howtocooktv://search"))
+
+        // 两组 group 必须不同（宿主按 group 分组）
+        val groups = snap.items.mapNotNull { it.group }.distinct()
+        assertEquals(listOf("分类", "快捷入口"), groups)
+
+        // 每项字段合规 + 图片 URI 合法（content:// 无 query/fragment）
+        for (item in snap.items) {
+            assertTrue(item.id.isNotBlank() && item.id.length <= 80)
+            assertTrue(item.title.isNotBlank() && item.title.length <= 80)
+            assertTrue((item.subtitle?.length ?: 0) <= 160)
+            assertEquals(activity, item.activity)
+            val action = item.actionId
+            assertTrue(!action.isNullOrBlank() && action.length <= 80)
+            assertTrue(action!!.startsWith("howtocooktv://"))
+            val image = item.image
+            assertTrue(PanelSnapshotBuilder.isAllowedImageUri(image))
+            assertTrue(image!!.startsWith("content://$pkg.covers/cover/"))
+            assertFalse(image.contains('?'))
+            assertFalse(image.contains('#'))
+        }
+
+        // 用现有封面验证「图片 ≤ 2 MiB」：374 张 480×270 全部达标
+        val covers = File(RecipeRepositoryTest.assetsRoot(), "covers")
+            .listFiles { f -> f.isFile && f.extension == "webp" } ?: emptyArray()
+        assertEquals(374, covers.size)
+        assertTrue(covers.all { it.length() <= 2L * 1024 * 1024 })
+    }
+
+    @Test
+    fun fallbackSnapshotKeepsAllNineSlotsWithStaticTexts() {
+        val text = PanelSnapshotBuilder.fallback(20261218, activity, mediaGridSupported = true)
+        val bytes = text.toByteArray(Charsets.UTF_8).size
+        assertTrue("兜底快照应 ≤ 65536 字节（实际 $bytes）", bytes <= PanelSnapshotBuilder.MAX_BYTES)
+
+        val snap = decode(text)
+        assertEquals("media_grid", snap.template)
+        assertEquals(9, snap.items.size)
+        assertEquals(9, snap.items.map { it.id }.distinct().size)
+        // 无数据时用静态兜底卡，不留空槽
+        assertEquals("今晚吃什么", snap.items[0].title)
+        assertEquals("随机帮我选一道", snap.items[0].subtitle)
+        assertEquals("今日推荐", snap.items[1].title)
+        assertEquals("继续做饭", snap.items[2].title)
+        assertEquals("还没有在做的菜", snap.items[2].subtitle)
+        assertEquals(listOf("暂无", "暂无", "暂无"), snap.items.subList(3, 6).map { it.subtitle })
+        assertEquals("全部菜谱", snap.items[6].title)
+        assertEquals("全部分类", snap.items[6].subtitle)
+        assertEquals("howtocooktv://catalog", snap.items[6].actionId)
+        assertEquals("还没有收藏", snap.items[7].subtitle)
+        assertEquals("还没有记录", snap.items[8].subtitle)
+        assertFalse(text.contains("mode=ingredient"))
+        assertFalse(text.contains("按食材"))
+        // 没有兜底封面时不写 image（不能写非法 URI）
+        assertTrue(snap.items.all { it.image == null })
+        // 每项仍可点击
+        assertTrue(snap.items.all { it.activity == activity && !it.actionId.isNullOrBlank() })
+    }
+
+    @Test
+    fun oldHostWithoutMediaGridGetsMediaRowWithSixItems() {
+        val text = PanelSnapshotBuilder.build(richInputs(), mediaGridSupported = false)
+        val snap = decode(text)
+        assertEquals("media_row", snap.template)
+        assertEquals("howtocooktv-row-20261218", snap.snapshotId)
+        assertEquals(6, snap.items.size)
+        assertTrue(snap.items.all { it.group == null && it.showCaption == null })
+        assertFalse("media_row 不应带 group 字段", text.contains("\"group\""))
+        assertFalse("media_row 不应带 showCaption 字段", text.contains("showCaption"))
+        assertEquals("howtocooktv://tonight", snap.items[0].actionId)
+        assertEquals("howtocooktv://category/soup", snap.items[5].actionId)
+        assertTrue(text.toByteArray(Charsets.UTF_8).size <= PanelSnapshotBuilder.MAX_BYTES)
+    }
+
+    @Test
+    fun truncatesAndSanitizesTextFields() {
+        val longName = "红".repeat(200)
+        val weird = "标题\n换行\u202E反转" + "长".repeat(170)
+        val inputs = richInputs().copy(
+            tonight = PanelDish(longName, difficulty = 3, calories = 100),
+            daily = PanelDish("bad\u0000name", 3, 100),
+            categories = listOf(PanelCategoryInput("meat_dish", weird, 5)),
+        )
+        val text = PanelSnapshotBuilder.build(inputs)
+        assertTrue(text.toByteArray(Charsets.UTF_8).size <= PanelSnapshotBuilder.MAX_BYTES)
+
+        val snap = decode(text)
+        val lead = snap.items[0]
+        assertEquals(80, lead.title.length)
+        assertTrue(lead.subtitle!!.length <= 160)
+        assertTrue(snap.items[1].title.contains("bad name"))
+        assertFalse(snap.items[1].title.contains('\u0000'))
+        assertEquals(80, snap.items[3].title.length)
+        for (item in snap.items) {
+            assertTrue(item.title.length <= 80)
+            assertTrue((item.subtitle?.length ?: 0) <= 160)
+            assertTrue((item.group?.length ?: 0) <= 24)
+            // 无 ISO 控制字符 / 双向控制字符
+            val all = (item.title + (item.subtitle ?: "")).toCharArray()
+            assertTrue(all.none { Character.isISOControl(it) || it in '\u202A'..'\u202E' || it in '\u2066'..'\u2069' })
+        }
+        // 空字符串清理
+        assertEquals("", PanelSnapshotBuilder.clean(" \n\t ", 10))
+        assertEquals("红", PanelSnapshotBuilder.clean("  红  ", 10))
+    }
+
+    @Test
+    fun coverUrisUseContentSchemeWithEncodedNamesAndNoQuery() {
+        val name = "vegetable_dish__西红柿炒鸡蛋-480.webp"
+        val card = PanelCoverUris.cardUri(pkg, "covers/$name")
+        assertEquals("content://$pkg.covers/cover/card/${DeepLinks.encodeComponent(name)}", card)
+        assertTrue(PanelSnapshotBuilder.isAllowedImageUri(card))
+        assertEquals(name, URLDecoder.decode(card!!.substringAfterLast('/'), "UTF-8"))
+        val full = PanelCoverUris.fullUri(pkg, "covers/full/${name.replace("-480", "-960")}")
+        assertTrue(full!!.startsWith("content://$pkg.covers/cover/full/"))
+        assertFalse(full.contains('?'))
+        assertFalse(full.contains('#'))
+
+        assertNull(PanelCoverUris.cardUri(pkg, null))
+        assertNull(PanelCoverUris.cardUri(pkg, ""))
+        assertNull(PanelCoverUris.cardUri(pkg, "covers/x.jpg"))
+        assertEquals("$pkg.covers", PanelCoverUris.authority(pkg))
+
+        // 允许的图片 URI 规则
+        assertTrue(PanelSnapshotBuilder.isAllowedImageUri("android.resource://$pkg/2131234567"))
+        assertFalse(PanelSnapshotBuilder.isAllowedImageUri("https://example.com/a.jpg"))
+        assertFalse(PanelSnapshotBuilder.isAllowedImageUri("http://example.com/a.jpg"))
+        assertFalse(PanelSnapshotBuilder.isAllowedImageUri("file:///sdcard/a.jpg"))
+        assertFalse(PanelSnapshotBuilder.isAllowedImageUri("content://$pkg.covers/cover/card/a.webp?x=1"))
+        assertFalse(PanelSnapshotBuilder.isAllowedImageUri("content://$pkg.covers/cover/card/a.webp#frag"))
+        assertFalse(PanelSnapshotBuilder.isAllowedImageUri(null))
+        assertFalse(PanelSnapshotBuilder.isAllowedImageUri(""))
+    }
+
+    @Test
+    fun coverFileNamesAreValidated() {
+        assertTrue(PanelCoverUris.isSafeFileName("vegetable_dish__西红柿炒鸡蛋-480.webp"))
+        assertTrue(PanelCoverUris.isSafeFileName("a.webp"))
+        assertFalse(PanelCoverUris.isSafeFileName(""))
+        assertFalse(PanelCoverUris.isSafeFileName("a.jpg"))
+        assertFalse(PanelCoverUris.isSafeFileName("../../etc/passwd"))
+        assertFalse(PanelCoverUris.isSafeFileName("../a.webp"))
+        assertFalse(PanelCoverUris.isSafeFileName("sub/a.webp"))
+        assertFalse(PanelCoverUris.isSafeFileName("sub\\a.webp"))
+        assertFalse(PanelCoverUris.isSafeFileName(".hidden.webp"))
+        assertFalse(PanelCoverUris.isSafeFileName("bad\u0000.webp"))
+        assertFalse(PanelCoverUris.isSafeFileName("x".repeat(201) + ".webp"))
+    }
+}

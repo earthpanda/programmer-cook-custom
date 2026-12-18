@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 深色暖调 token（recommendations.md §0.2 / tv-design-rules.md §F） -->
+    <color name="bg">#17120F</color>
+    <color name="surface">#241C17</color>
+    <color name="surface_focus">#33261E</color>
+    <color name="primary">#FF7A2F</color>
+    <color name="ring">#FFB37A</color>
+    <color name="on_surface">#FFF3E6</color>
+    <color name="on_surface_variant">#C9B6A4</color>
+    <color name="outline">#3B2D24</color>
+    <color name="on_primary">#1A120C</color>
+
+    <!-- 层级 / 辅助（tv-design-rules §F 规则 38–47） -->
+    <color name="bg_sunken">#110E0C</color>
+    <color name="hint_bar_bg">#0E0A08</color>
+    <color name="text_tertiary">#9A8979</color>
+    <color name="amber">#FFC46B</color>
+    <color name="semantic_warn">#FFC857</color>
+    <color name="semantic_error">#FF6B6B</color>
+    <color name="semantic_ok">#7DC97A</color>
+    <color name="key_cap_bg">#2A211B</color>
+    <color name="key_cap_stroke">#4A382C</color>
+    <color name="white">#FFFFFF</color>
+</resources>

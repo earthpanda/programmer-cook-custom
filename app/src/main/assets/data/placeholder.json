@@ -1,0 +1,391 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-17T15:52:13+08:00",
+  "source": "collab/run_ac674e8d8ebd/research/ui/placeholder-covers.md §2 图形语言 / §3 配色表 / §5 实现约定；对照 research/ia/ia-proposal.md §3.4 / §7.2",
+  "style": "category-glyph",
+  "canvas": {
+    "aspectRatio": "16:9",
+    "cardSizePx": [
+      480,
+      270
+    ],
+    "cornerRadiusPxAt1080p": 16,
+    "pageBg": "#17120F",
+    "cardSurface": "#241C17",
+    "cardSurfaceFocus": "#33261E",
+    "outline": "#3B2D24"
+  },
+  "tokens": {
+    "primary": "#FF7A2F",
+    "ring": "#FFB37A",
+    "onSurface": "#FFF3E6",
+    "onSurfaceVariant": "#C9B6A4",
+    "onPrimary": "#1A120C",
+    "proposalIconColor": "#FFB07A"
+  },
+  "layers": [
+    {
+      "order": 1,
+      "name": "categoryGradient",
+      "spec": "双层线性渐变 135°：分类底色1 → 分类底色2；圆角 16px@1080p"
+    },
+    {
+      "order": 2,
+      "name": "diagonalStripe",
+      "spec": "45° 细斜纹，2px 宽，rgba(255,255,255,.035)，间距 14px"
+    },
+    {
+      "order": 3,
+      "name": "categoryIcon",
+      "spec": "左上角 (18,16)，线性图标，线宽 2px，颜色 = 分类 tint，尺寸 = 卡高 × 0.14"
+    },
+    {
+      "order": 4,
+      "name": "glyphWatermark",
+      "spec": "右下角，字号 = 卡高 × 0.62，字重 800，颜色 = 分类 tint，不透明度 26%"
+    },
+    {
+      "order": 5,
+      "name": "bottomBar",
+      "spec": "底部通栏 4px，颜色 = 分类 accent (100%)"
+    },
+    {
+      "order": 6,
+      "name": "categoryBadge",
+      "spec": "右上角胶囊：rgba(10,7,5,.5) 底、分类 tint 字、15px/600、padding 3×11px、圆角 999px"
+    }
+  ],
+  "glyphRule": {
+    "description": "首字取菜名第一个汉字；菜名以字母/数字开头时取首字符",
+    "examples": [
+      {
+        "name": "西红柿炒鸡蛋",
+        "glyph": "西"
+      },
+      {
+        "name": "B52轰炸机",
+        "glyph": "B"
+      },
+      {
+        "name": "Mojito莫吉托",
+        "glyph": "M"
+      },
+      {
+        "name": "酸梅汤（半成品加工）",
+        "glyph": "酸"
+      }
+    ]
+  },
+  "categories": [
+    {
+      "category": "meat_dish",
+      "nameZh": "荤菜",
+      "gradient": [
+        "#3A1E17",
+        "#2B1712"
+      ],
+      "accent": "#E2703F",
+      "tint": "#F4B08A",
+      "icon": {
+        "name": "碗",
+        "slug": "meat",
+        "description": "碗/炖锅线稿"
+      },
+      "contrast": {
+        "tintOnBase": "8.29:1",
+        "accentOnBase": "4.81:1",
+        "textOnBase": "13.94:1",
+        "baseOnPage": "1.22:1"
+      },
+      "proposalPlaceholder": {
+        "icon": "meat",
+        "gradient": [
+          "#5C2F24",
+          "#121110"
+        ],
+        "iconColor": "#FFB07A"
+      }
+    },
+    {
+      "category": "vegetable_dish",
+      "nameZh": "素菜",
+      "gradient": [
+        "#1F2A18",
+        "#182114"
+      ],
+      "accent": "#8FBF5F",
+      "tint": "#C3E09E",
+      "icon": {
+        "name": "叶",
+        "slug": "veg",
+        "description": "叶菜线稿"
+      },
+      "contrast": {
+        "tintOnBase": "10.32:1",
+        "accentOnBase": "6.98:1",
+        "textOnBase": "13.70:1",
+        "baseOnPage": "1.24:1"
+      },
+      "proposalPlaceholder": {
+        "icon": "veg",
+        "gradient": [
+          "#2F4A2B",
+          "#121110"
+        ],
+        "iconColor": "#FFB07A"
+      }
+    },
+    {
+      "category": "aquatic",
+      "nameZh": "水产",
+      "gradient": [
+        "#16282C",
+        "#112024"
+      ],
+      "accent": "#5FB3C2",
+      "tint": "#A5DAE4",
+      "icon": {
+        "name": "鱼",
+        "slug": "fish",
+        "description": "鱼形线稿"
+      },
+      "contrast": {
+        "tintOnBase": "10.01:1",
+        "accentOnBase": "6.34:1",
+        "textOnBase": "13.98:1",
+        "baseOnPage": "1.22:1"
+      },
+      "proposalPlaceholder": {
+        "icon": "fish",
+        "gradient": [
+          "#1F3F4D",
+          "#121110"
+        ],
+        "iconColor": "#FFB07A"
+      }
+    },
+    {
+      "category": "breakfast",
+      "nameZh": "早餐",
+      "gradient": [
+        "#33261A",
+        "#261D14"
+      ],
+      "accent": "#F0B35F",
+      "tint": "#F8D7A6",
+      "icon": {
+        "name": "煎蛋",
+        "slug": "egg",
+        "description": "煎蛋线稿"
+      },
+      "contrast": {
+        "tintOnBase": "10.65:1",
+        "accentOnBase": "7.90:1",
+        "textOnBase": "13.41:1",
+        "baseOnPage": "1.27:1"
+      },
+      "proposalPlaceholder": {
+        "icon": "egg",
+        "gradient": [
+          "#5B4420",
+          "#121110"
+        ],
+        "iconColor": "#FFB07A"
+      }
+    },
+    {
+      "category": "staple",
+      "nameZh": "主食",
+      "gradient": [
+        "#2E281C",
+        "#231F16"
+      ],
+      "accent": "#D6B878",
+      "tint": "#EFDDB6",
+      "icon": {
+        "name": "方盒",
+        "slug": "grain",
+        "description": "米饭碗/方盒线稿"
+      },
+      "contrast": {
+        "tintOnBase": "10.92:1",
+        "accentOnBase": "7.65:1",
+        "textOnBase": "13.38:1",
+        "baseOnPage": "1.27:1"
+      },
+      "proposalPlaceholder": {
+        "icon": "grain",
+        "gradient": [
+          "#5A4526",
+          "#121110"
+        ],
+        "iconColor": "#FFB07A"
+      }
+    },
+    {
+      "category": "semi-finished",
+      "nameZh": "半成品加工",
+      "gradient": [
+        "#25231E",
+        "#1C1A16"
+      ],
+      "accent": "#B3AC97",
+      "tint": "#DAD5C6",
+      "icon": {
+        "name": "包装盒",
+        "slug": "box",
+        "description": "包装盒线稿"
+      },
+      "contrast": {
+        "tintOnBase": "10.70:1",
+        "accentOnBase": "6.93:1",
+        "textOnBase": "14.36:1",
+        "baseOnPage": "1.18:1"
+      },
+      "proposalPlaceholder": {
+        "icon": "box",
+        "gradient": [
+          "#3B3B45",
+          "#121110"
+        ],
+        "iconColor": "#FFB07A"
+      }
+    },
+    {
+      "category": "soup",
+      "nameZh": "汤与粥",
+      "gradient": [
+        "#33271A",
+        "#261D14"
+      ],
+      "accent": "#E0A85C",
+      "tint": "#F4D2A2",
+      "icon": {
+        "name": "碗",
+        "slug": "soup",
+        "description": "汤碗线稿"
+      },
+      "contrast": {
+        "tintOnBase": "10.09:1",
+        "accentOnBase": "6.86:1",
+        "textOnBase": "13.29:1",
+        "baseOnPage": "1.28:1"
+      },
+      "proposalPlaceholder": {
+        "icon": "soup",
+        "gradient": [
+          "#473F2E",
+          "#121110"
+        ],
+        "iconColor": "#FFB07A"
+      }
+    },
+    {
+      "category": "drink",
+      "nameZh": "饮料",
+      "gradient": [
+        "#241F30",
+        "#1B1826"
+      ],
+      "accent": "#A996D6",
+      "tint": "#D0C4EC",
+      "icon": {
+        "name": "杯",
+        "slug": "cup",
+        "description": "杯子线稿"
+      },
+      "contrast": {
+        "tintOnBase": "9.74:1",
+        "accentOnBase": "6.11:1",
+        "textOnBase": "14.63:1",
+        "baseOnPage": "1.16:1"
+      },
+      "proposalPlaceholder": {
+        "icon": "cup",
+        "gradient": [
+          "#2C4555",
+          "#121110"
+        ],
+        "iconColor": "#FFB07A"
+      }
+    },
+    {
+      "category": "condiment",
+      "nameZh": "酱料和其它材料",
+      "gradient": [
+        "#30211A",
+        "#241913"
+      ],
+      "accent": "#D07A3A",
+      "tint": "#EDB58A",
+      "icon": {
+        "name": "罐",
+        "slug": "jar",
+        "description": "酱罐线稿"
+      },
+      "contrast": {
+        "tintOnBase": "8.52:1",
+        "accentOnBase": "4.81:1",
+        "textOnBase": "14.15:1",
+        "baseOnPage": "1.20:1"
+      },
+      "proposalPlaceholder": {
+        "icon": "jar",
+        "gradient": [
+          "#4A3323",
+          "#121110"
+        ],
+        "iconColor": "#FFB07A"
+      }
+    },
+    {
+      "category": "dessert",
+      "nameZh": "甜品",
+      "gradient": [
+        "#2F1F27",
+        "#24181E"
+      ],
+      "accent": "#DB8FAE",
+      "tint": "#F2C2D5",
+      "icon": {
+        "name": "蛋糕",
+        "slug": "cake",
+        "description": "蛋糕线稿"
+      },
+      "contrast": {
+        "tintOnBase": "9.99:1",
+        "accentOnBase": "6.35:1",
+        "textOnBase": "14.27:1",
+        "baseOnPage": "1.19:1"
+      },
+      "proposalPlaceholder": {
+        "icon": "cake",
+        "gradient": [
+          "#4A2B3A",
+          "#121110"
+        ],
+        "iconColor": "#FFB07A"
+      }
+    }
+  ],
+  "fallback": {
+    "category": null,
+    "nameZh": "未知",
+    "gradient": [
+      "#25231E",
+      "#1C1A16"
+    ],
+    "accent": "#B3AC97",
+    "tint": "#DAD5C6",
+    "icon": {
+      "name": "包装盒",
+      "slug": "box",
+      "description": "包装盒线稿"
+    }
+  },
+  "notes": [
+    "paletteA（gradient 两色 / accent / tint / icon / contrast）取自 placeholder-covers.md §3。",
+    "paletteB（proposalPlaceholder.gradient = [基色, #121110]、icon 颜色 #FFB07A）取自 ia-proposal.md §3.4；recipes.json 的 cover.placeholder.gradient 按 §7.2 用 paletteB 形状。",
+    "两份色表均保留，渲染实现二选一即可（placeholder-covers.md 为效果图定稿）；glyph 均由 export.py 按 glyphRule 计算写入 cover.placeholder.glyph。"
+  ]
+}

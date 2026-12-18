@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "packId": "test-pack",
+  "packVersion": 3,
+  "generatedAt": "2026-12-20T10:00:00+08:00",
+  "minAppVersionCode": 99,
+  "recipeCount": 2,
+  "sources": [
+    {
+      "sourceId": "testkitchen",
+      "displayName": "Test Kitchen",
+      "url": "https://example.invalid/test-kitchen",
+      "author": "Fixture Author",
+      "license": "CC0-1.0",
+      "licenseName": "CC0 1.0 Universal",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "recipeCount": 2
+    }
+  ],
+  "packUrl": "https://example.invalid/howtocook-tv/releases/download/pack-v3/pack-v3.zip",
+  "sha256": "2a50e1c3714644a0efa2446266c2854a03e5da57a37b4589cc84eabf95c4ee2a",
+  "size": 4332
+}

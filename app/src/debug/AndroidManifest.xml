@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!--
+      仅 debug 构建：允许明文 HTTP，便于本机 / 内网 HTTP 服务联调菜单数据包更新
+      （0.2.5 主盒验证：targetSdk 35 默认策略会拦截 http:// 清单，只显示「网络请求失败」）。
+      正式 release 不含此文件 → 依旧只允许 HTTPS。用法：
+        gradlew :app:assembleDebug -Phowtocook.packManifestUrl=http://<内网IP>:<端口>/pack-manifest.json
+    -->
+    <application android:usesCleartextTraffic="true" />
+</manifest>

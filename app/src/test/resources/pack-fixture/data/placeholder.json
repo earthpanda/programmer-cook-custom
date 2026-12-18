@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-20T10:00:00+08:00",
+  "source": "test-fixture",
+  "style": "category-glyph",
+  "categories": [
+    {
+      "category": "test_dish",
+      "nameZh": "测试菜",
+      "gradient": [
+        "#2A2A2A",
+        "#1A1A1A"
+      ],
+      "accent": "#CCCCCC",
+      "tint": "#EEEEEE",
+      "icon": {
+        "name": "bowl",
+        "slug": "bowl",
+        "description": "fixture"
+      }
+    }
+  ],
+  "fallback": {
+    "nameZh": "未知",
+    "gradient": [
+      "#25231E",
+      "#1C1A16"
+    ],
+    "accent": "#B3AC97",
+    "tint": "#DAD5C6",
+    "icon": {
+      "name": "box",
+      "slug": "box",
+      "description": "fixture"
+    }
+  },
+  "notes": [
+    "单测夹具占位配色"
+  ]
+}

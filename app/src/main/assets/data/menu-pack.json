@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "packId": "builtin-v1",
+  "packVersion": 3,
+  "generatedAt": "2026-12-18T10:16:52+08:00",
+  "minAppVersion": 1,
+  "name": "HowToCook 内置数据包",
+  "description": "HowToCook（Anduin2017/HowToCook，Unlicense）离线导出，随 APK 内置；外部数据包请放在 filesDir/packs/<packId>/ 且 packVersion 更高。",
+  "recipeCount": 374,
+  "sha256": "",
+  "sources": [
+    {
+      "sourceId": "howtocook",
+      "name": "HowToCook",
+      "url": "https://github.com/Anduin2017/HowToCook",
+      "author": "Anduin2017/HowToCook contributors",
+      "license": "Unlicense",
+      "licenseName": "The Unlicense",
+      "licenseUrl": "https://github.com/Anduin2017/HowToCook/blob/master/LICENSE",
+      "recipeCount": 374
+    }
+  ],
+  "files": {
+    "recipes": "data/recipes.json",
+    "searchIndex": "data/search-index.json",
+    "placeholder": "data/placeholder.json",
+    "tips": "data/tips.json"
+  },
+  "coversRoot": "covers"
+}

@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "packId": "test-pack",
+  "packVersion": 3,
+  "generatedAt": "2026-12-20T10:00:00+08:00",
+  "minAppVersion": 1,
+  "name": "测试菜单数据包",
+  "description": "单测夹具：2 道测试菜（不进 APK、不进当前 374 菜单）",
+  "recipeCount": 2,
+  "sha256": "",
+  "sources": [
+    {
+      "sourceId": "testkitchen",
+      "name": "Test Kitchen",
+      "url": "https://example.invalid/test-kitchen",
+      "author": "Fixture Author",
+      "license": "CC0-1.0",
+      "licenseName": "CC0 1.0 Universal",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "recipeCount": 2
+    }
+  ],
+  "files": {
+    "recipes": "data/recipes.json",
+    "searchIndex": "data/search-index.json",
+    "placeholder": "data/placeholder.json",
+    "tips": "data/tips.json"
+  },
+  "coversRoot": "covers"
+}
