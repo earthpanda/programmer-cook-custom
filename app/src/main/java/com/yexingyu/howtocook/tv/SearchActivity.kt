@@ -19,6 +19,7 @@ import com.yexingyu.howtocook.tv.logic.QwertyKey
 import com.yexingyu.howtocook.tv.logic.RecipeFilters
 import com.yexingyu.howtocook.tv.logic.QwertyKeyKind
 import com.yexingyu.howtocook.tv.logic.QwertyKeyboard
+import com.yexingyu.howtocook.tv.logic.QwertyLayout
 import com.yexingyu.howtocook.tv.logic.SearchBackAction
 import com.yexingyu.howtocook.tv.logic.SearchBackPolicy
 import com.yexingyu.howtocook.tv.logic.SearchFocusZone
@@ -45,8 +46,10 @@ import kotlinx.coroutines.withContext
  * 搜索页（0.2.7 起 26 键 QWERTY 字母键盘；旧的数字键盘搜索已整体移除）：
  * - 布局固定上下两区（互不遮挡）：
  *   上半屏（weight=1）= 顶栏（返回 + 大字输入显示 + 命中数）+ 候选行 + 结果列表 / 热门搜索；
- *   下半屏 = 26 键键盘（QWERTYUIOP / ASDFGHJKL / ZXCVBNM + 功能行 [空格][删除][清空]），
- *   每行右侧空位放热门搜索词 chips（12 个热门词铺进 4 行行尾）；
+ *   下半屏（贴底、水平居中）= 26 键键盘，**只含按键**（QWERTYUIOP / ASDFGHJKL / ZXCVBNM + 功能行 [空格][删除][清空]）——
+ *   v0.3.1 起键盘区不再放任何词卡：热门搜索只在未输入时于上半屏显示一次（不重复、不粘键盘）；
+ * - 键盘「阶梯对称式」居中：字母三行每行以屏幕中心线为轴水平居中（第 2 行相对第 1 行缩进 35.5、第 3 行再向内 71 设计 dp），
+ *   功能行同样居中，整块键盘居中于屏幕底部；几何见 `logic/QwertyKeyboard.kt` 的 `QwertyLayout`；
  * - 搜索自动识别、无需切模式：首字母（`hsr` → 红烧肉系列）、全拼（`mala` / `hongshao` / 完整 `hongshaorou`）、
  *   完整菜名（`红烧肉` / `拔丝土豆`）；结果行右侧小标「精确 / 首字母 / 全拼 / 菜名 / 别名 / 原料 / 厨具 / 标签」；
  * - 不再展示食材推荐区块；无输入时上半屏显示热门搜索（热门词 chips）+ 用法提示；
@@ -71,9 +74,8 @@ class SearchActivity : TvActivity() {
     private val input = SearchInput()
     private var currentHits: List<SearchHit> = emptyList()
 
-    /** 键盘键 → View / id；键盘每行行尾热门词 chips（行尾空位利用）。 */
+    /** 键盘键 → View；键盘区只有按键（v0.3.1 起不再放任何词卡）。 */
     private val keyViews = HashMap<QwertyKey, View>()
-    private val tailChipRows = ArrayList<List<View>>()
     private var firstKeyView: View? = null
     private var lastKeyView: View? = null
     private var lastResultView: View? = null
@@ -219,13 +221,23 @@ class SearchActivity : TvActivity() {
             topMargin = dp(4f)
         })
 
-        // ---- 下半屏：26 键 QWERTY 键盘（4 行，行尾空位放热门搜索词）
+        // ---- 下半屏：26 键 QWERTY 键盘（阶梯对称式居中置底；只含按键）
+        // 外层容器宽度撑满、gravity=CENTER_HORIZONTAL；每行 wrap_content → 每行以屏幕中心线为轴水平居中。
+        // 上下各留 6 / 4 设计 dp、左右由行自身居中留出 ≥79.5 设计 dp：焦点环（外扩 2–3dp）与放大 1.05× 不会被裁切。
         keyboardPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
             clipChildren = false
+            clipToPadding = false
+            setDesignPadding(4f, 6f, 4f, 4f)
         }
         buildKeyboard()
-        main.addView(keyboardPanel, linearParams(top = 6f))
+        main.addView(
+            keyboardPanel,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(2f)
+            },
+        )
 
         addHintBar(
             root,
@@ -238,16 +250,15 @@ class SearchActivity : TvActivity() {
         )
     }
 
+    /**
+     * 构建 26 键键盘：每行只有按键，行宽 wrap_content 交给 keyboardPanel 的
+     * gravity=CENTER_HORIZONTAL 居中 → 字母三行/功能行中点全部落在屏幕中心线（QwertyLayout 纯函数给出几何）。
+     * 键宽 / 键距 / 键高 / 行距与旧版一致（QwertyLayout.KEY_WIDTH_DP 等）。
+     */
     private fun buildKeyboard() {
         keyViews.clear()
-        tailChipRows.clear()
         keyboardPanel.removeAllViews()
         firstKeyView = null
-
-        val hotKeywords = repo.hotKeywords().map { it.keyword }
-        // 每行行尾空位放热门词 chips（QWERTY 行 2 + ASDF 行 3 + ZXCV 行 4 + 功能行 3 = 12 个热门词全部铺上）
-        val tailCounts = listOf(2, 3, 4, 3)
-        var hotCursor = 0
 
         QwertyKeyboard.rows.forEachIndexed { rowIndex, keysInRow ->
             val isFunctionRow = rowIndex == QwertyKeyboard.rows.lastIndex
@@ -255,58 +266,31 @@ class SearchActivity : TvActivity() {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 clipChildren = false
+                clipToPadding = false
             }
             keysInRow.forEachIndexed { colIndex, key ->
                 val view = buildKeyView(key, isFunctionRow)
-                val width = if (isFunctionRow) dp(functionKeyWidth(key)) else dp(KEY_WIDTH)
+                val width = dp(QwertyLayout.keyWidthDp(key, rowIndex))
                 row.addView(
                     view,
-                    LinearLayout.LayoutParams(width, dp(KEY_HEIGHT)).apply {
-                        marginStart = if (colIndex == 0) 0 else dp(KEY_GAP)
+                    LinearLayout.LayoutParams(width, dp(QwertyLayout.KEY_HEIGHT_DP)).apply {
+                        marginStart = if (colIndex == 0) 0 else dp(QwertyLayout.KEY_GAP_DP)
                     },
                 )
                 keyViews[key] = view
                 if (key == QwertyKeyboard.initialKey) firstKeyView = view
             }
-
-            val chipsHolder = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                // 行尾空位足够放下这些热门词（热门词总宽 < 可用宽），不裁剪 → 焦点 chip 放大 1.05 的外环不会被切
-                clipChildren = false
-                clipToPadding = false
-            }
-            val rowChips = ArrayList<View>()
-            repeat(tailCounts.getOrElse(rowIndex) { 0 }) {
-                if (hotCursor >= hotKeywords.size) return@repeat
-                val keyword = hotKeywords[hotCursor++]
-                val chip = buildTailChip(keyword, rowIndex, rowChips.size)
-                chipsHolder.addView(
-                    chip,
-                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                        marginStart = if (rowChips.isEmpty()) 0 else dp(4f)
-                    },
-                )
-                rowChips.add(chip)
-            }
-            tailChipRows.add(rowChips)
-            row.addView(
-                chipsHolder,
-                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
-                    marginStart = dp(KEY_GAP + 2f)
-                },
-            )
             keyboardPanel.addView(
                 row,
-                linearParams(height = dp(KEY_HEIGHT), top = if (rowIndex == 0) 0f else ROW_GAP),
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    dp(QwertyLayout.KEY_HEIGHT_DP),
+                ).apply {
+                    topMargin = dp(if (rowIndex == 0) 0f else QwertyLayout.ROW_GAP_DP)
+                },
             )
         }
         lastKeyView = firstKeyView
-    }
-
-    private fun functionKeyWidth(key: QwertyKey): Float = when (key.kind) {
-        QwertyKeyKind.SPACE -> SPACE_KEY_WIDTH
-        else -> FUNCTION_KEY_WIDTH
     }
 
     private fun buildKeyView(key: QwertyKey, functionRow: Boolean): View {
@@ -349,55 +333,6 @@ class SearchActivity : TvActivity() {
         return view
     }
 
-    /** 键盘行尾空位里的热门搜索词 chip（紧凑样式；点 OK 直接搜索该词；最长 96 设计 dp，超出省略号）。 */
-    private fun buildTailChip(keyword: String, rowIndex: Int, indexInRow: Int): TextView {
-        val chip = Widgets.chip(this, keyword, 8.5f)
-        chip.setDesignPadding(7f, 3f, 7f, 3f)
-        chip.id = View.generateViewId()
-        chip.maxLines = 1
-        chip.maxWidth = dp(96f)
-        chip.ellipsize = TextUtils.TruncateAt.END
-        chip.contentDescription = "热门搜索：$keyword"
-        chip.setOnClickListener { applyKeyword(keyword) }
-        chip.setOnKeyListener { _, keyCode, event ->
-            if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
-            val rowChips = tailChipRows.getOrNull(rowIndex).orEmpty()
-            val rowKeys = QwertyKeyboard.rows[rowIndex]
-            when (keyCode) {
-                KeyEvent.KEYCODE_DPAD_LEFT -> {
-                    if (indexInRow == 0) {
-                        keyViews[rowKeys.last()]?.requestFocus()
-                    } else {
-                        rowChips.getOrNull(indexInRow - 1)?.requestFocus()
-                    }
-                    true
-                }
-                KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                    if (indexInRow < rowChips.lastIndex) rowChips.getOrNull(indexInRow + 1)?.requestFocus()
-                    true
-                }
-                KeyEvent.KEYCODE_DPAD_UP -> {
-                    if (rowIndex == 0) {
-                        focusContentFromKeyboard()
-                    } else {
-                        // 按列索引对齐上一行行尾 chip；上一行没有 chip 时原地不动
-                        val above = tailChipRows.getOrNull(rowIndex - 1).orEmpty()
-                        above.getOrNull(indexInRow.coerceAtMost(above.lastIndex))?.requestFocus()
-                    }
-                    true
-                }
-                KeyEvent.KEYCODE_DPAD_DOWN -> {
-                    // 按列索引对齐下一行行尾 chip；已到末行 / 下一行无 chip 时原地停住
-                    val below = tailChipRows.getOrNull(rowIndex + 1).orEmpty()
-                    below.getOrNull(indexInRow.coerceAtMost(below.lastIndex))?.requestFocus()
-                    true
-                }
-                else -> false
-            }
-        }
-        return chip
-    }
-
     // ---------------------------------------------------------------- 键盘输入与方向键
 
     private fun handleKey(key: QwertyKey) {
@@ -427,14 +362,8 @@ class SearchActivity : TvActivity() {
                 true // 行首：原地停住
             }
             KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                val target = QwertyKeyboard.rightTarget(key)
-                if (target != null) {
-                    focusKey(target)
-                } else {
-                    val row = QwertyKeyboard.positionOf(key)?.first ?: 0
-                    tailChipRows.getOrNull(row)?.firstOrNull()?.let { it.requestFocus() }
-                }
-                true // 行尾且无热门词：原地停住
+                QwertyKeyboard.rightTarget(key)?.let { focusKey(it) }
+                true // 行尾：原地停住（键盘区只有按键）
             }
             else -> false
         }
@@ -446,7 +375,7 @@ class SearchActivity : TvActivity() {
 
     // ---------------------------------------------------------------- 输入 / 结果
 
-    /** 热门词 chip 直接填入输入框并搜索。 */
+    /** 上半屏热门搜索词 chip 直接填入输入框并搜索。 */
     private fun applyKeyword(keyword: String) {
         input.set(keyword)
         refreshResults()
@@ -702,7 +631,7 @@ class SearchActivity : TvActivity() {
 
     /**
      * 焦点所在区域（BACK 语义，按 update-20 / W4-15：结果 → 键盘 → 上一级）：
-     * 键盘面板（含行尾热门词 chip）→ KEYBOARD；上半屏结果列表 / 热门词 / 输入条 → RESULT_OR_HOT（BACK 先回键盘）；
+     * 键盘面板（字母键 / 功能键）→ KEYBOARD；上半屏结果列表 / 热门词 / 输入条 → RESULT_OR_HOT（BACK 先回键盘）；
      * 返回按钮 / 无焦点 → OTHER（BACK 退出搜索页）。
      */
     private fun zoneOf(focused: View?): SearchFocusZone {
@@ -760,12 +689,7 @@ class SearchActivity : TvActivity() {
 
     companion object {
         private const val DEFAULT_LIMIT = 60
-        private const val KEY_WIDTH = 66f
-        private const val KEY_GAP = 5f
-        private const val KEY_HEIGHT = 46f
-        private const val ROW_GAP = 5f
-        private const val SPACE_KEY_WIDTH = 210f
-        private const val FUNCTION_KEY_WIDTH = 105f
+        // 键盘几何常量（键宽 / 键距 / 键高 / 行距 / 功能键宽）统一在 logic/QwertyKeyboard.kt 的 QwertyLayout（纯函数可单测）
         private const val PLACEHOLDER_INPUT = "输入菜名 / 拼音首字母 / 全拼（hsr → 红烧肉）"
         private const val EXTRA_QUERY = "query"
 

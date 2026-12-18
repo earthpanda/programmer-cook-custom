@@ -91,7 +91,7 @@ object PackNetwork {
     const val READ_TIMEOUT_MS = 12_000
     const val DOWNLOAD_CONNECT_TIMEOUT_MS = 6_000
     const val DOWNLOAD_READ_TIMEOUT_MS = 15_000
-    const val USER_AGENT = "HowToCookTV/0.3.0"
+    const val USER_AGENT = "HowToCookTV/0.3.1"
 
     fun fetchText(
         url: String,

@@ -9,6 +9,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.File
 
 /**
  * 0.2.7 搜索单测：26 键 QWERTY 键盘布局 / 方向键目标、输入缓冲、BACK 焦点语义，
@@ -103,7 +104,7 @@ class SearchLogicTest {
         assertEquals(key("删除"), QwertyKeyboard.functionForColumn(5))
         assertEquals(key("清空"), QwertyKeyboard.functionForColumn(6))
 
-        // ← / →：行内移动；行首 / 行尾返回 null（Activity 在行尾接热门词 chip 或原地停住）
+        // ← / →：行内移动；行首 / 行尾返回 null（Activity 原地停住；v0.3.1 起键盘区无行尾热门词 chip）
         assertEquals(null, QwertyKeyboard.leftTarget(key("Q")))
         assertEquals(key("Q"), QwertyKeyboard.leftTarget(key("W")))
         assertEquals(null, QwertyKeyboard.leftTarget(key("空格")))
@@ -114,6 +115,129 @@ class SearchLogicTest {
         assertEquals(null, QwertyKeyboard.rightTarget(key("M")))
         assertEquals(null, QwertyKeyboard.rightTarget(key("清空")))
         assertEquals(key("清空"), QwertyKeyboard.rightTarget(key("删除")))
+    }
+
+    /**
+     * v0.3.1 键盘「阶梯对称式」居中置底（QwertyLayout 纯函数）：
+     * 字母三行 10/9/7 每行以屏幕中心线（x=480 设计 dp）为轴水平居中，等价传统 QWERTY 阶梯缩进
+     * （第 2 行 35.5、第 3 行 106.5 = (maxRowKeys - rowKeys)/2 × (keyW + gap)）；功能行同样居中；
+     * 整块键盘居中于屏幕底部（左缘 127.5、右缘 832.5），两侧留白远大于焦点环外扩 + 1.05× 放大需求。
+     */
+    @Test
+    fun qwertyKeyboardRowsAreCenteredSymmetricStaircase() {
+        assertEquals(listOf(10, 9, 7, 3), QwertyLayout.ROW_KEY_COUNTS)
+        assertEquals(10, QwertyLayout.MAX_LETTER_KEYS)
+        // 键宽 / 键距 / 键高 / 行距 / 功能键宽与旧版一致
+        assertEquals(66f, QwertyLayout.KEY_WIDTH_DP)
+        assertEquals(5f, QwertyLayout.KEY_GAP_DP)
+        assertEquals(46f, QwertyLayout.KEY_HEIGHT_DP)
+        assertEquals(5f, QwertyLayout.ROW_GAP_DP)
+        assertEquals(210f, QwertyLayout.SPACE_KEY_WIDTH_DP)
+        assertEquals(105f, QwertyLayout.FUNCTION_KEY_WIDTH_DP)
+        // 行宽：705 / 634 / 492 / 430；最宽行 705（10 键）→ 整块键盘居中左缘 (960 − 705) / 2 = 127.5
+        assertEquals(705f, QwertyLayout.rowWidthDp(0), 0.01f)
+        assertEquals(9 * 66f + 8 * 5f, QwertyLayout.rowWidthDp(1), 0.01f)
+        assertEquals(7 * 66f + 6 * 5f, QwertyLayout.rowWidthDp(2), 0.01f)
+        assertEquals(210f + 105f + 105f + 2 * 5f, QwertyLayout.rowWidthDp(3), 0.01f)
+        assertEquals(705f, QwertyLayout.maxRowWidthDp(), 0.01f)
+        assertEquals(127.5f, QwertyLayout.keyboardLeftOnScreenDp(), 0.01f)
+        // 阶梯缩进：第 1 行 0、第 2 行 35.5（半键）、第 3 行 106.5（再向内 1 键）；功能行居中缩进 137.5
+        assertEquals(0f, QwertyLayout.rowLeftInsetDp(0), 0.01f)
+        assertEquals(35.5f, QwertyLayout.rowLeftInsetDp(1), 0.01f)
+        assertEquals(106.5f, QwertyLayout.rowLeftInsetDp(2), 0.01f)
+        assertEquals(137.5f, QwertyLayout.rowLeftInsetDp(3), 0.01f)
+        // 阶梯公式对照：(maxRowKeys − rowKeys) / 2 × (keyW + gap)
+        for (r in 0..2) {
+            val formula = (10 - QwertyLayout.ROW_KEY_COUNTS[r]) / 2f * (QwertyLayout.KEY_WIDTH_DP + QwertyLayout.KEY_GAP_DP)
+            assertEquals("第 ${r + 1} 行缩进应等于半键阶梯公式", formula, QwertyLayout.letterRowInsetFormulaDp(r), 0.01f)
+            assertEquals("第 ${r + 1} 行缩进应等于 (最宽行宽 − 本行宽)/2", formula, QwertyLayout.rowLeftInsetDp(r), 0.01f)
+        }
+        // 四行中点全部落在屏幕中心线 x = 480（左右对称、整体居中、不靠左）
+        for (r in 0..3) {
+            val width = QwertyLayout.rowWidthDp(r)
+            assertEquals("第 ${r + 1} 行应在屏幕中心线", 480f, QwertyLayout.rowCenterOnScreenDp(r), 0.01f)
+            assertEquals("第 ${r + 1} 行左缘", 480f - width / 2f, QwertyLayout.rowLeftOnScreenDp(r), 0.01f)
+            assertEquals("第 ${r + 1} 行右缘", 480f + width / 2f, QwertyLayout.rowRightOnScreenDp(r), 0.01f)
+        }
+        // 字母三行等宽键 → 首末键中心也关于屏幕中心线对称（x' = 960 − x）；功能行键宽不等，只保证行盒居中
+        for (r in 0..2) {
+            val n = QwertyLayout.ROW_KEY_COUNTS[r]
+            assertEquals(
+                "第 ${r + 1} 行首末键中心应关于屏幕中心对称（x' = 960 − x）",
+                QwertyLayout.DESIGN_SCREEN_WIDTH_DP - QwertyLayout.keyCenterOnScreenDp(r, 0),
+                QwertyLayout.keyCenterOnScreenDp(r, n - 1),
+                0.02f,
+            )
+        }
+        // 第 1 行 Q 中心 160.5、P 中心 799.5；第 2 行 A 相对 Q 右移 35.5；第 3 行 Z 相对 Q 右移 106.5
+        assertEquals(160.5f, QwertyLayout.keyCenterOnScreenDp(0, 0), 0.01f)
+        assertEquals(799.5f, QwertyLayout.keyCenterOnScreenDp(0, 9), 0.01f)
+        assertEquals(196f, QwertyLayout.keyCenterOnScreenDp(1, 0), 0.01f)
+        assertEquals(267f, QwertyLayout.keyCenterOnScreenDp(2, 0), 0.01f)
+        // 功能行（空格 210 / 删除 105 / 清空 105）居中：左缘 265、右缘 695
+        assertEquals(265f, QwertyLayout.rowLeftOnScreenDp(3), 0.01f)
+        assertEquals(695f, QwertyLayout.rowRightOnScreenDp(3), 0.01f)
+        assertEquals(210f, QwertyLayout.keyWidthDp(QwertyKeyboard.functionKeys[0], 3), 0.01f)
+        assertEquals(105f, QwertyLayout.keyWidthDp(QwertyKeyboard.functionKeys[1], 3), 0.01f)
+        assertEquals(105f, QwertyLayout.keyWidthDp(QwertyKeyboard.functionKeys[2], 3), 0.01f)
+        assertEquals(66f, QwertyLayout.keyWidthDp(QwertyKeyboard.rows[0][0], 0), 0.01f)
+        // 焦点环余量：最宽行 705 ≤ 内容宽 864（960 − 2×48 安全边距）；键盘左缘 127.5 设计 dp 距屏幕边 ≥ 焦点环外扩(3)+放大(1.65)+余量
+        val contentWidth = QwertyLayout.DESIGN_SCREEN_WIDTH_DP - 2 * 48f
+        assertTrue("最宽行需在内容区内", QwertyLayout.maxRowWidthDp() <= contentWidth)
+        assertTrue("键盘两侧需留 ≥ 8 设计 dp 焦点环余量", QwertyLayout.keyboardLeftOnScreenDp() >= 8f)
+    }
+
+    /** v0.3.1：键盘行尾热门词 chip 彻底删除（源码 0 残留）；热门搜索只在未输入（或无命中空态）时于上半屏显示。 */
+    @Test
+    fun keyboardHasNoTailChipsAndHotKeywordsOnlyInUpperHalf() {
+        val tvRoot = File(File(appMainDir(), "java"), "com/yexingyu/howtocook/tv")
+        val search = File(tvRoot, "SearchActivity.kt").readText(Charsets.UTF_8)
+        val keyboard = File(File(tvRoot, "logic"), "QwertyKeyboard.kt").readText(Charsets.UTF_8)
+        val queries = File(File(tvRoot, "logic"), "SearchQueries.kt").readText(Charsets.UTF_8)
+        for (token in listOf("tailChip", "TailChip", "tailCounts", "chipsHolder", "hotCursor", "行尾热门词", "行尾空位", "行尾 chip")) {
+            assertFalse("SearchActivity 不应再包含「$token」", search.contains(token))
+            assertFalse("QwertyKeyboard 不应再包含「$token」", keyboard.contains(token))
+        }
+        assertFalse("SearchQueries 不应再提行尾热门词", queries.contains("行尾热门词") || queries.contains("行尾 chip") || queries.contains("tailChip"))
+
+        // 键盘区只有按键：buildKeyboard 不得出现热门搜索 / chip
+        val start = search.indexOf("private fun buildKeyboard()")
+        val end = search.indexOf("private fun buildKeyView(")
+        assertTrue("buildKeyboard 方法应存在", start in 0 until end)
+        val buildKeyboardBody = search.substring(start, end)
+        assertFalse("buildKeyboard 不得引用热门搜索", buildKeyboardBody.contains("hotKeywords"))
+        assertFalse("buildKeyboard 不得创建 chip（Widgets.chip）", buildKeyboardBody.contains("Widgets.chip"))
+        assertFalse("buildKeyboard 不得创建任何 chip 视图", buildKeyboardBody.contains(".chip("))
+        assertTrue("每行宽 WRAP_CONTENT 交给外层居中", buildKeyboardBody.contains("ViewGroup.LayoutParams.WRAP_CONTENT"))
+        assertTrue("键盘容器水平居中", search.contains("gravity = Gravity.CENTER_HORIZONTAL"))
+        assertTrue("键盘几何走 QwertyLayout 纯函数", search.contains("QwertyLayout.keyWidthDp(key, rowIndex)"))
+        assertTrue(search.contains("QwertyLayout.KEY_HEIGHT_DP") && search.contains("QwertyLayout.KEY_GAP_DP"))
+        assertFalse("SearchActivity 不再自带旧键盘尺寸常量", search.contains("private const val KEY_WIDTH"))
+
+        // 热门搜索只在上半屏：无输入（buildSuggestions）与无命中空态（buildResultList）各一处，互斥分支
+        val suggestionsIdx = search.indexOf("private fun buildSuggestions()")
+        val resultRowIdx = search.indexOf("private fun resultRow(")
+        assertTrue(suggestionsIdx in 0 until resultRowIdx)
+        val upperBuilders = search.substring(suggestionsIdx, resultRowIdx)
+        assertEquals(
+            "上半屏恰两处热门词渲染（无输入时 12 词 / 无命中空态 12 词）",
+            2,
+            Regex("addChipsFlow\\(resultsColumn, repo\\.hotKeywords\\(\\)").findAll(upperBuilders).count(),
+        )
+        assertEquals("热门搜索标题只出现一次（无输入时）", 1, Regex("textView\\(\"热门搜索\"").findAll(search).count())
+        assertFalse("键盘构建（上半屏构建之前）不得引用热门搜索", search.substring(0, suggestionsIdx).contains("hotKeywords"))
+        assertFalse("结果行之后不得再引用热门搜索", search.substring(resultRowIdx).contains("hotKeywords"))
+    }
+
+    private fun appMainDir(): File {
+        val candidates = listOf(
+            File("src/main"),
+            File("app/src/main"),
+            File(System.getProperty("user.dir") ?: ".", "src/main"),
+            File(System.getProperty("user.dir") ?: ".", "app/src/main"),
+        )
+        return candidates.firstOrNull { File(it, "AndroidManifest.xml").isFile }
+            ?: error("找不到 app/src/main（cwd=${System.getProperty("user.dir")}）")
     }
 
     @Test

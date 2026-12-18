@@ -11,7 +11,7 @@ import java.io.File
  * - P0：顶栏不再重复「推荐/分类/收藏/最近」Tab；全工程无内部设计标签（方向 A/B/C、1920×1080）；
  * - P1：7 屏统一安全区（顶部 27 / 左右 48 设计 dp）与底部余量（提示条 28 + 10 = 38 设计 dp）；
  * - P1：分类侧栏不再有「其他」组重复全局导航；设置页 5 分组 + loading / 禁用 / 上次检查 / 重试；
- * - P1/P2：搜索页语义（输入条归结果区、行尾热门词限宽、无 T9 / 食材入口）、空态文案、资源清理、卡片副信息；
+ * - P1/P2：搜索页语义（输入条归结果区、键盘无行尾热门词 / 阶梯对称居中、无 T9 / 食材入口）、空态文案、资源清理、卡片副信息；
  * - 回归：0.2.8 面板 / 深链（catalog / 全部菜谱）未被 W4 改回。
  */
 class UiComplianceTest {
@@ -145,9 +145,13 @@ class UiComplianceTest {
         val search = src("SearchActivity.kt")
         assertTrue("result sub 统一用 RecipeFilters.cardSubtitle", search.contains("RecipeFilters.cardSubtitle(hit.recipe)"))
         assertTrue("BACK 区域判定走纯函数 SearchBackPolicy.zoneFor", search.contains("SearchBackPolicy.zoneFor("))
-        assertTrue("行尾热门词限宽 96 设计 dp", search.contains("chip.maxWidth = dp(96f)"))
-        assertTrue("行尾热门词超长省略", search.contains("chip.ellipsize = TextUtils.TruncateAt.END"))
-        assertTrue("上下对齐按列索引", search.contains("indexInRow.coerceAtMost(above.lastIndex)") && search.contains("indexInRow.coerceAtMost(below.lastIndex)"))
+        // v0.3.1：删除键盘行尾热门词 chips（干净 0 残留）；键盘改「阶梯对称式」居中（QwertyLayout 纯函数）
+        assertFalse("SearchActivity 不应再有 tailChip", search.contains("tailChip"))
+        assertFalse("SearchActivity 不应再有 TailChip", search.contains("TailChip"))
+        assertFalse("SearchActivity 不应再有 tailCounts", search.contains("tailCounts"))
+        assertFalse("SearchActivity 不应再有 chipsHolder", search.contains("chipsHolder"))
+        assertTrue("键盘容器水平居中（每行以屏幕中心线为轴）", search.contains("gravity = Gravity.CENTER_HORIZONTAL"))
+        assertTrue("键盘几何走 QwertyLayout", search.contains("QwertyLayout.keyWidthDp(key, rowIndex)"))
         assertTrue("无命中时候选行留空（不重复）", search.contains("if (currentHits.isEmpty()) return \"\""))
     }
 
@@ -215,10 +219,10 @@ class UiComplianceTest {
         assertTrue(src("logic/PanelSnapshot.kt").contains("\"全部菜谱\""))
         assertTrue(src("logic/PanelSnapshot.kt").contains("\"catalog\""))
         assertFalse(src("logic/PanelSnapshot.kt").contains("按食材"))
-        // 版本：v0.3.0 / vc12（0.2.9 的 W4 整改之后；0.3.0 = W2 清洗合入）
+        // 版本：v0.3.1 / vc13（v0.3.0 已发布 → 搜索页整改升版 v0.3.1）
         val gradle = File(appMain.parentFile?.parentFile, "build.gradle.kts").readText(Charsets.UTF_8)
-        assertTrue(gradle.contains("versionCode = 12"))
-        assertTrue(gradle.contains("versionName = \"0.3.0\""))
+        assertTrue(gradle.contains("versionCode = 13"))
+        assertTrue(gradle.contains("versionName = \"0.3.1\""))
     }
 
     private fun appMainDir(): File {

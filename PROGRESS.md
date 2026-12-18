@@ -1761,6 +1761,53 @@ test：新增 `ui/UiComplianceTest.kt`（**10 条**）；`logic/RecipeFiltersTes
 
 ---
 
+## v0.3.1 搜索页整改：删键盘行尾热门词 chips + 键盘「阶梯对称式」居中置底（versionCode 13）
+
+> 操作者新反馈（v0.3.0 已发布 → 升版 v0.3.1 / versionCode 13；只改搜索页 UI 与相关测试 + 升版号 / UA；不改数据 / 封面 / 其他功能）。
+> 取代 0.2.7「键盘行尾空位放热门词 chips」与 W4「行尾热门词 chip 限宽 96 + 按列对齐」两项旧设计。未 git、未操作盒子。
+> 基线：v0.3.0（vc12，main `8482009`）；新增归档 `02-apks\HowToCookTV_v0.3.1-*.apk`，v0.3.0 归档未动。
+
+### 1. 删除键盘行尾热门词 chips（键盘区只含按键）
+
+- `SearchActivity.kt` 删除：字段 `tailChipRows`、`buildTailChip(keyword, rowIndex, indexInRow)`、`buildKeyboard()` 内 `hotKeywords` / `tailCounts`（2/3/4/3）/ `hotCursor` / `chipsHolder` / `rowChips` 行尾 chip 构建、行尾 chip 的方向键接管（← 到行尾键、↑↓ 按列对齐 chip）、旧键盘尺寸常量 `KEY_WIDTH/KEY_GAP/KEY_HEIGHT/ROW_GAP/SPACE_KEY_WIDTH/FUNCTION_KEY_WIDTH`、`functionKeyWidth()`；
+- `handleKeyNav` 的 `DPAD_RIGHT`：`QwertyKeyboard.rightTarget(key)?.let { focusKey(it) }`（行尾原地停住）；
+- `QwertyKeyboard.rightTarget` KDoc 同步（行尾 → 原地停住）；`SearchQueries` 注释同步（键盘区只含按键）；
+- 热门搜索只在上半屏：无输入 → `buildSuggestions()`（「热门搜索」标题 + 12 词 chips + 用法提示）；无命中空态 → `buildResultList()`（没有找到 + 试试 + 12 词 chips）；两分支互斥，同一时刻只显示一处；键盘区无任何词卡；
+- `main` 源码（app/src/main/java + res）grep `tailChip|TailChip|buildTailChip|tailCounts|chipsHolder|hotCursor|行尾热门词|行尾 chip` → **0 命中**；release dex 中 `tailChip` / `buildTailChip` → **0**；`SearchLogicTest` 新增源码级断言固化（含 `buildKeyboard` 内不得出现 `hotKeywords` / `Widgets.chip`）。
+
+### 2. 键盘「阶梯对称式」居中置底（`logic/QwertyKeyboard.kt` 新增 `object QwertyLayout` 纯函数）
+
+- 常量与旧版一致：键宽 66 / 键距 5 / 键高 46 / 行距 5 / 空格 210 / 删除 105 / 清空 105 / 画布宽 960 设计 dp；
+- 行宽 = Σ键宽 + (n−1)×键距：**705（QWERTY 10）/ 634（ASDF 9）/ 492（ZXCV 7）/ 430（功能行）**；最宽行 705；
+- **行左缩进 = (最宽行宽 − 本行宽) / 2**；字母行等价 `(maxRowKeys − rowKeys)/2 × (keyW + gap)`：**0 / 35.5 / 106.5**（第 2 行相对第 1 行缩进半键、第 3 行再向内 1 键），功能行居中缩进 **137.5**；
+- 整块键盘左缘 `(960 − 705)/2 = 127.5`，四行 `rowCenterOnScreenDp(r)` 均 = **480 = 屏宽/2**；字母行首末键中心关于 480 对称（第 1 行 Q 160.5 / P 799.5，第 2 行 A 196，第 3 行 Z 267，功能行左缘 265 右缘 695）；
+- `SearchActivity`：`keyboardPanel` = `LinearLayout(VERTICAL, gravity = Gravity.CENTER_HORIZONTAL)` + `setDesignPadding(4f, 6f, 4f, 4f)` + `clipChildren/clipToPadding = false`；每行 `WRAP_CONTENT × dp(QwertyLayout.KEY_HEIGHT_DP)`、`topMargin = dp(ROW_GAP_DP)`（首行 0）；键宽 `dp(QwertyLayout.keyWidthDp(key, rowIndex))`、键距 `dp(QwertyLayout.KEY_GAP_DP)`；`main` 里 `resultsScroll weight=1` → 键盘块贴底（内容底 = 提示条 28 + 10 余量之上）水平居中；
+- **焦点环 / 放大余量**：最宽行 705 ≤ 内容区 864（960 − 2×48）；键盘左缘距屏幕边 127.5 设计 dp（焦点环外扩 2–3dp + 1.05× 放大 1.65dp ≪ 留白）；行/容器不裁剪 → 首行 / 末行 / 最左 / 最右焦点环与放大不被裁切；
+- **焦点链路不变**：键盘内 ↑↓ 仍按 `QwertyKeyboard.upTarget/downTarget` 逐行按列对齐（Z/X/C→空格、V/B/N→删除、M→清空）；最上行 ↑ → 上方结果 / 热门区；结果区 / 热门 ↓ → 回键盘；BACK 语义不变（结果 / 热门 / 输入条 → 回键盘 → 退出）；删除 / 清空 / 空格可用。
+
+### 3. 单测（186 → 188 条全绿）
+
+- `SearchLogicTest` 10 → **12 条**：新增 `qwertyKeyboardRowsAreCenteredSymmetricStaircase`（行键数 10/9/7/3；常量 66/5/46/5/210/105；行宽 705/634/492/430；缩进 0/35.5/106.5/137.5 并对照阶梯公式；四行中心 = 480、左右缘 = 480 ± 宽/2；字母行首末键中心 x' = 960 − x；Q/A/Z 中心 160.5/196/267；功能行左缘 265 右缘 695+键宽；最宽行 ≤ 内容宽且两侧留白 ≥ 8 设计 dp）；新增 `keyboardHasNoTailChipsAndHotKeywordsOnlyInUpperHalf`（三文件对 `tailChip/TailChip/tailCounts/chipsHolder/hotCursor/行尾热门词/行尾空位/行尾 chip` 0 命中；`buildKeyboard` 内无 `hotKeywords` / `Widgets.chip` / `.chip(`；行宽 WRAP_CONTENT + 容器 `Gravity.CENTER_HORIZONTAL` + `QwertyLayout` 引用 + 无旧键盘尺寸常量；上半屏恰两处热门词渲染、热门搜索标题仅 1 次、键盘构建之前与结果行之后不引用 `hotKeywords`）；既有键盘布局 / 方向键 / 输入缓冲 / BACK / `hsr`·`hongshaorou`·`hongshao`·`mala`·`Mojito`·`bstd` 命中排序 / 小标 / 多词 AND 全绿；
+- `UiComplianceTest`：`searchPageNoLegacyInputsAndNoIngredientEntry` 改为「无 tailChip/TailChip/tailCounts/chipsHolder + 容器水平居中 + QwertyLayout 引用」（删除原「行尾热门词限宽 96 / 按列对齐」断言）；版本断言改 `versionCode = 13` / `0.3.1`；
+- `PackNetworkTest`：UA → `HowToCookTV/0.3.1`；合计 **188 条全绿**（0 failures / 0 errors）；主代码既有 4 条警告不变、新增 0。
+
+### 4. 构建 / 归档 / 核对（`versionCode=13` / `versionName="0.3.1"`）
+
+- `:app:testDebugUnitTest`（188）+ `:app:assembleDebug` + `:app:assembleRelease` 全过（离线 / no-daemon / in-process）。
+- **`HowToCookTV_v0.3.1-release.apk`**：**34,790,336 B**，SHA-256 `eaf5b1b58156898ab904a374313537d667ff45f3faa45f64366d560c0102749e`
+  - `aapt2`：vc13 / 0.3.1；签名 `07d651dfa63af6685b515fd1ac8a048a0d80b39d67328bfa03ed9d9696e62fc7`；release manifest 无 `usesCleartextTraffic`；权限 INTERNET / ACCESS_NETWORK_STATE / REQUEST_INSTALL_PACKAGES；FileProvider `com.yexingyu.howtocook.tv.fileprovider`（`grantUriPermissions=true`）保留；BuildConfig `PACK_MANIFEST_URL=…/releases/download/menu-packs/pack-manifest.json`、`APP_UPDATE_MANIFEST_URL=…/releases/latest/download/update.json`；
+  - dex：`HowToCookTV/0.3.1` 1、`releases/latest/download/update.json` 1、`releases/download/menu-packs/pack-manifest.json` 1、`releases/latest/download/pack-manifest` 0、`HowToCookAppUpdate` 1、`QwertyLayout` 3、`tailChip` 0、`buildTailChip` 0、`10.192.` 0、`kuaishou/Kuaishou/dongpiandi/Lantern/testkitchen` 0；
+- **`HowToCookTV_v0.3.1-debug.apk`**：**36,234,101 B**，SHA-256 `0b00f7c79033e51861fe1d11950467c6183e5a5c41545b4151366b397701701c`（vc13 / 0.3.1；debug cleartext 保留）。
+- 数据未动：v0.3.1 与 v0.3.0 release 包 **754 个 app assets 逐字节相同**（recipes `8bd150ae…`、attribution `32c564df…`、menu-pack `d2823b01…` v4、search-index `053bf86c…`、tips `674e8d9a…`、placeholder `eec55bc3…`；covers 748 = 374 card + 374 full）；debug / release assets 一致；测试菜关键字 0；
+- `02-apks` 的 v0.3.0 归档未动：release `aa536be7…57c7`（34,790,457 B）、debug `001f34b2…cf33f`；未改 `update.json` 与 Release（协调者发布；v0.3.1 发布时 `update.json` 的 size/sha256 用 `34790336` / `eaf5b1b5…749e`）。
+
+### 5. 未解决 / 待验证
+
+1. **未上机**（按约定不操作盒子）：键盘「阶梯对称式」居中置底在 1920×1080 主盒上的实际观感（四行左右留白、上下两区比例、焦点环在首行/末行/最左/最右与 1.05× 放大不被裁切、功能行居中）待 W5 主盒截图复验；
+2. 未 git（推送由协调者）；`update.json` / Release 由协调者发布（v0.3.1 真值：34,790,336 B / `eaf5b1b58156898ab904a374313537d667ff45f3faa45f64366d560c0102749e`）；数据 / 封面 / 其他功能未改。
+
+---
+
 ## v0.3.0 App 自更新「检查应用更新」（WP1.8–10，同名重建，versionCode 仍 12）
 
 > 依据：`release-plan-v030.md` §1.7（签名与 update.json）与 WP1 8–10。只读参考团队旧更新实现（KuaishouTV updater）后**自写自有命名**

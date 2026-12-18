@@ -30,8 +30,8 @@ android {
         applicationId = "com.yexingyu.howtocook.tv"
         minSdk = 26
         targetSdk = 35
-        versionCode = 12
-        versionName = "0.3.0"
+        versionCode = 13
+        versionName = "0.3.1"
         buildConfigField("String", "PACK_MANIFEST_URL", "\"$packManifestUrl\"")
         buildConfigField("String", "APP_UPDATE_MANIFEST_URL", "\"$updateManifestUrl\"")
     }

@@ -4,7 +4,7 @@
 数据、封面全部随 APK 打包，**离线可用**；联网只用于可选的「菜单数据包更新检查」（启动后台检查 + 设置页手动检查，失败静默、离线跳过）。
 
 - 包名 / applicationId：`com.yexingyu.howtocook.tv`
-- 版本：`0.3.0`（versionCode 12；0.2.9 W4 UI 整改之后 → **0.3.0 W2 内容清洗合入**：374 道菜谱正文清洗（Markdown 残留归零、附加内容 318/56 → 314/60、步骤 3548 不变）、分段编号展示规范（`阶段 S · 第 N 步 / 共 T 步` + 标题独立第二行 / 详情 `阶段 S · 标题`）、WP4.4 来源与许可（374 条 source*/license* 字段、详情页「来源与许可」、设置页「关于与许可」许可统计 + `assets/data/attribution.json` 546 张逐图署名）、WP4.5 估算标注（`约 X 分钟` / `约 N 大卡（估算）`）、`AssetGuardrailTest` 护栏 + W2 `guardrail_scan.py` 16/16 PASS、**App 自更新「检查应用更新」（update.json → 镜像优先 4 段并行下载 → 校验 size/SHA-256/包名/版本/minSdk/签名 → FileProvider 安装跳转）**、**封面成品图替换 41 道（origin=web-fix，unknown (web) 25 → 63，内置包 `packVersion 4`）**）
+- 版本：`0.3.1`（versionCode 13；v0.3.0 已发布 → **0.3.1 搜索页整改**：删除键盘行尾热门词 chips（键盘区只含按键，热门搜索只在未输入时于上半屏显示一次）、键盘改「阶梯对称式」居中置底（QWERTYUIOP 10 / ASDFGHJKL 9 / ZXCVBNM 7 每行以屏幕中心线为轴居中，功能行居中；几何抽成 `logic/QwertyKeyboard.kt` 的 `QwertyLayout` 纯函数）；0.3.0 已有：W2 内容清洗、分段编号、来源与许可 + `attribution.json` 546 张、估算标注、`AssetGuardrailTest` 护栏、App 自更新「检查应用更新」（update.json → 镜像优先 4 段并行 → 校验 → FileProvider 安装）、封面成品图替换 41 道（origin=web-fix，unknown (web) 63，内置包 `packVersion 4`））
 - minSdk 26 / targetSdk 35 / compileSdk 37，Kotlin 17 toolchain
 - 视觉方向：**深色暖调**（深炭底 `#17120F` + 灶火橙 `#FF7A2F` 点缀）
 - 依赖：leanback 1.2.0、recyclerview 1.4.0、core-ktx 1.13.1、activity-ktx 1.9.3、
@@ -20,7 +20,7 @@
 | 详情 | `DetailActivity` | Hero 封面（960×540 大图或占位）+ 菜名 + 元信息 + 「▶ 开始做饭」+「收藏/已收藏」；两栏：左 320dp（原料/工具/计算原文）、右 512dp（分段操作步骤 + 附加内容），均可 D-pad 滚动 |
 | 做饭模式 | `CookActivity` | 备料页勾选 → 一屏一步大字（时间/火候橙色高亮，长步骤降字号可滚动）→ 完成页；计时器（开始/暂停/重置/+1 分钟，多计时并行，到点只提示不跳步）；屏幕常亮；每步进度本地持久化；Back / 退出需确认 |
 | 收藏 / 最近 | `CollectionActivity` | **4 列连续纵向滚动网格**（与分类页一致的分批追加，无分页）；最近显示步骤进度/百分比/相对时间；长按 OK 收藏或取消；清空需确认；空态引导；返回按 uid 恢复焦点 |
-| 搜索 | `SearchActivity` | **26 键 QWERTY 字母键盘**（下半屏横向铺宽：QWERTYUIOP / ASDFGHJKL / ZXCVBNM + 功能行 [空格][删除][清空]，每行行尾空位放热门搜索词 chips）+ 上半屏（返回 + 大字输入显示 + 命中数 + 候选行 + 结果列表 / 热门搜索）；输入自动识别**首字母 / 全拼 / 精确**（`hsr` → 红烧肉系列、`hongshaorou` / `红烧肉` 精确排最前、`hongshao` 全拼前缀、`mala` / `Mojito` 英文）；结果行右侧小标「精确 / 首字母 / 全拼 / 菜名 / 别名 / 原料 / 厨具 / 标签」（副标题 = 统一 `约 X 分钟 · 难度 ★★`）；结果连续纵向滚动；无输入时上半屏热门搜索；无结果空态；无原料推荐区块 |
+| 搜索 | `SearchActivity` | **26 键 QWERTY 字母键盘**（下半屏「阶梯对称式」居中置底：QWERTYUIOP(10) / ASDFGHJKL(9) / ZXCVBNM(7) 每行以屏幕中心线为轴水平居中 + 功能行 [空格][删除][清空] 居中，**键盘区只含按键**）+ 上半屏（返回 + 大字输入显示 + 命中数 + 候选行 + 结果列表 / 热门搜索）；输入自动识别**首字母 / 全拼 / 精确**（`hsr` → 红烧肉系列、`hongshaorou` / `红烧肉` 精确排最前、`hongshao` 全拼前缀、`mala` / `Mojito` 英文）；结果行右侧小标「精确 / 首字母 / 全拼 / 菜名 / 别名 / 原料 / 厨具 / 标签」（副标题 = 统一 `约 X 分钟 · 难度 ★★`）；结果连续纵向滚动；热门搜索只在未输入时于上半屏显示一次；无结果空态；无原料推荐区块 |
 | 设置 | `SettingsActivity` | 5 分组：**应用信息**（版本 / 菜谱 / 离线使用）、**数据包**（当前数据包 / 内容 + 有外部包时 [回滚到内置数据包]）、**更新**（上次检查时间 + 结果 / 失败原因 + spinner + [检查菜单更新]（进行中禁用，失败变「重试」））、**存储**（收藏·最近计数 + 清空最近观看 / 清空收藏，确认）、**关于与许可**；无开发术语，初始焦点在「检查菜单更新」 |
 
 ## 遥控器按键表
@@ -51,7 +51,7 @@
 | 做饭 | 底部 `上一步 / 下一步 · 摘要` | 切换步骤（按钮上显示相邻步骤摘要） |
 | 做饭 | `BACK` 或顶部「退出做饭」 | 确认弹层（默认焦点「继续做饭」；选「退出」回详情，进度保留在首页「继续做饭」） |
 | 做饭完成页 | `方向键 + OK` | 返回首页 / 再做一个（首页换一道）/ 收藏这道菜 |
-| 搜索 | `方向键`（键盘区） | 26 键键盘内移动（↑↓ 逐行按列对齐，第三行 Z/X/C → 空格、V/B/N → 删除、M → 清空；←→ 行内移动，行尾 → 进该行行尾的热门词 chips）；**最上行 ↑ → 上方结果 / 热门词**；功能行 ↓ 原地停住 |
+| 搜索 | `方向键`（键盘区） | 26 键键盘内移动（↑↓ 逐行按列对齐，第三行 Z/X/C → 空格、V/B/N → 删除、M → 清空；←→ 行内移动，行首 / 行尾原地停住）；**最上行 ↑ → 上方结果 / 热门词**；功能行 ↓ 原地停住 |
 | 搜索 | `方向键`（上半屏） | 结果列表 ↑↓ 逐条（连续滚动）、最上行 ↑ → 输入区、最后一行 ↓ → 回键盘；热门词 chips 方向键切换、第一行 ↑ → 输入区、最后一行 ↓ → 回键盘 |
 | 搜索 | `OK`（键盘） | 输入字母（大写）/ 空格（分隔多词，不产生开头或连续空格）/ 删除 / 清空；`OK`（输入显示条）→ 回键盘继续输入 |
 | 搜索 | `OK`（热门词 / 结果） | 热门词直接搜索；结果打开菜谱详情（长按 OK 收藏 / 取消收藏） |
@@ -65,8 +65,8 @@
 > 旧的数字键盘输入已整体移除。
 
 - **布局（固定上下两区）**：下半屏 = 26 键 QWERTY 键盘（`QWERTYUIOP` / `ASDFGHJKL` / `ZXCVBNM` + 功能行
-  `[空格]` `[删除]` `[清空]`，横向铺满内容宽，1920×1080 下从 y≈626px 起）；每行行尾空位放热门搜索词 chips
-  （12 个热门词铺进 4 行行尾）。上半屏 = 返回 + 大字输入显示（带光标 `▏`）+ 命中数 + 候选行 + 结果列表 / 热门搜索。
+  `[空格]` `[删除]` `[清空]`），**阶梯对称式居中置底**：字母三行每行以屏幕中心线为轴水平居中（第 2 行相对第 1 行缩进 35.5、第 3 行再向内 71 设计 dp），功能行居中，整块键盘居中于屏幕底部；
+  键盘区**只含按键**（v0.3.1 起删除行尾热门词 chips）。上半屏 = 返回 + 大字输入显示（带光标 `▏`）+ 命中数 + 候选行 + 结果列表 / 热门搜索（热门搜索只在未输入时显示一次）。
   键盘不覆盖上方结果，结果区在键盘上方独立纵向滚动。
 - **输入**：字母键输入大写字母（大小写不敏感）；空格分隔多个词（AND 求交，如 `hong shao rou` → 4 道红烧肉）；
   删除逐个删字符；清空清空输入；点在输入框上按 OK 回键盘；热门词 chip 直接填入（含中文，之后按字母键会先清空再输入）。
@@ -81,8 +81,9 @@
   副标题 = 分类 · 约 N 分钟。
 - **焦点 / BACK**：键盘最上行 ↑ → 上方结果 / 热门词（记住上次聚焦项）；结果最上行 ↑ → 输入区；
   结果最后一行 / 热门词最后一行 ↓ → 回键盘；**BACK**：结果 / 热门区 → 回键盘聚焦；键盘上 → 退出搜索页。
-- **单测**：`SearchLogicTest` 10 条（键盘布局 A–Z + 空格/删除/清空 29 键、方向键目标与边界、输入缓冲、BACK 区域策略、
-  `hsr` / `hongshaorou` / `红烧肉` / `hongshao` / `mala` / `Mojito` / `bstd` 命中与排序、命中方式小标、多词 AND）。
+- **单测**：`SearchLogicTest` 12 条（键盘布局 A–Z + 空格/删除/清空 29 键、方向键目标与边界、输入缓冲、BACK 区域策略、
+  `hsr` / `hongshaorou` / `红烧肉` / `hongshao` / `mala` / `Mojito` / `bstd` 命中与排序、命中方式小标、多词 AND、
+  v0.3.1 键盘阶梯对称居中几何（10/9/7 + 功能行、每行中心 = 屏宽/2）与「无 tailChip 残留 / 热门搜索只在上半屏」）。
 
 ## 菜单数据包更新（0.2.5 起，0.2.6 增强）
 
@@ -236,7 +237,7 @@ pack-v3.zip
 2. **固定上下两区（不遮挡、布局稳定）**：下半屏 = 键盘（4 行 × 46 设计 dp，行宽 864 设计 dp 内容宽横向铺满，
    1920×1080 下约从 y≈626px 到 y≈1024px）；上半屏 weight=1 = 顶栏（返回 + 大字输入显示 17 设计 sp + 命中数）+
    候选行 + 结果列表（连续纵向滚动）/ 热门搜索。
-3. **空位利用**：键盘每行行尾空位放热门搜索词 chips（12 个热门词按 2 / 3 / 4 / 3 铺进 4 行行尾：`西红柿炒鸡蛋`、
+3. **空位利用**（**v0.3.1 已删除，见「0.3.1 搜索页整改」**）：键盘每行行尾空位放热门搜索词 chips（12 个热门词按 2 / 3 / 4 / 3 铺进 4 行行尾：`西红柿炒鸡蛋`、
    `可乐鸡翅`、`宫保鸡丁`、`麻婆豆腐`、`蛋炒饭`、`清蒸鲈鱼`、`酸辣土豆丝`、`扬州炒饭`、`糖拌西红柿`、`红烧肉`、
    `西红柿鸡蛋汤`、`可乐桶`）；无输入时上半屏同时展示「热门搜索」chips 与用法提示。
 4. **去掉食材推荐区块**：`SearchActivity` 不再有食材推荐区块与相关文案；首页顶部搜索入口与分类页右上搜索 chip
@@ -365,7 +366,7 @@ pack-v3.zip
 5. **P1 搜索页收尾（W4-15 / W4-16 / W4-17 / W4-07）**：新增纯函数 `SearchBackPolicy.zoneFor(hasFocus, inKeyboard, inContentOrInput)`，
    输入条归「结果区」（BACK 先回键盘），返回按钮 / 无焦点 → 退出（结果 → 键盘 → 上一级）；结果小标 `INGREDIENT` 由「食材」改为「原料」，
    做饭备料页标题「准备食材」→「备料清单」；结果行副标题统一 `RecipeFilters.cardSubtitle`（`约 X 分钟 · 难度 ★★`，次文字色）；
-   行尾热门词 chip `maxWidth = 96 设计 dp` + 单行省略，↑↓ 按列索引对齐上 / 下行（`coerceAtMost(lastIndex)`，无目标原地停住）；候选行在无命中时留空（不与结果区空态重复）。
+   （历史）行尾热门词 chip `maxWidth = 96 设计 dp` + 单行省略，↑↓ 按列索引对齐上 / 下行（`coerceAtMost(lastIndex)`，无目标原地停住）——**v0.3.1 已整体删除键盘行尾 chips**；候选行在无命中时留空（不与结果区空态重复）。
 6. **P1/P2 卡片信息与空态/文案（W4-08 / W4-18 / W4-19 / W4-20 / W4-21 / W4-26）**：卡片副信息「无时长省略时长、保留难度、不写时长未知」规则写进 `RecipeFilters` / `RecipeMeta` KDoc 并由 `RecipeFiltersTest` 全量 374 道固化；
    卡片副标题改用次文字色 `on_surface_variant`；首页空行 moreText 留空、「省时菜」`共 N 道 ›`、「省时菜 0 道」给引导卡、「数据包为空」给 `bindEmptyHero()`（按钮禁用 + 「暂无菜谱」提示）；
    详情缺失菜谱文案「找不到这道菜谱 · 按 BACK 返回」；收藏 / 最近空列表时「清空」不可聚焦；做饭无计时提示改为「按 OK 或「下一步」继续」。
@@ -448,6 +449,28 @@ pack-v3.zip
    - APK 内 assets：754 个（debug 与 release 逐字节相同）；covers 748（374 + 374），与上一版 0.3.0 相比变化恰 82 文件、无增删；`recipes.json` `8bd150ae…`、`attribution.json` `32c564df…`、`menu-pack.json`（v4）`d2823b01…`、`search-index.json` `053bf86c…`、`tips.json` `674e8d9a…`、`placeholder.json` `eec55bc3…`；测试菜关键字 0 命中。
 8. **发布注意**：`update.json` 的 `size`/`sha256` 必须用最终 release APK 真值（`34,790,457` / `aa536be7…57c7`）；41 道替换封面许可均为 `unknown (web)`（网页公开图片、来源未标注许可，仅作菜品示意图，sourcePageUrl/imageUrl/site/note 已记录；如需可商用素材需另行替换）。
 
+## 0.3.1 搜索页整改（删键盘行尾热门词 chips + 键盘「阶梯对称式」居中置底，vc13）
+
+> 操作者反馈（v0.3.0 已发布 → 升版 v0.3.1 / versionCode 13，只改搜索页 UI 与相关测试、升版号 / UA；不改数据 / 封面 / 其他功能）。
+> 取代 0.2.7 的「键盘行尾空位放热门词 chips」与 W4 的「行尾热门词 chip 限宽 96 + 按列对齐」两项旧设计。未 git、未操作盒子。
+
+1. **彻底删除键盘行尾热门词 chips**：删除 `SearchActivity` 的 `tailChipRows` 字段、`buildTailChip()`、`tailCounts` / `hotCursor` / `chipsHolder` 行尾 chip 构建逻辑、行尾 chip 的方向键接管（←/↑/↓ 到 chip、行尾 → 进 chip）与相关注释；`QwertyKeyboard.rightTarget` 行尾返回 null（原地停住）；`SearchActivity` 剩余旧键盘尺寸常量移除（统一用 `QwertyLayout`）。
+   - **键盘区只含按键**（26 字母 + 空格 / 删除 / 清空 = 29 键）；`main` 源码 grep `tailChip|TailChip|buildTailChip|tailCounts|chipsHolder|hotCursor|行尾热门词|行尾 chip` = **0 命中**；release dex 中 `tailChip` / `buildTailChip` 0 命中（`QwertyLayout` 3 命中）。
+   - **热门搜索只在未输入时于上半屏显示一次**：无输入 → `buildSuggestions()` 的「热门搜索」标题 + 12 词 chips + 用法提示；无命中空态 → 结果区「没有找到 + 试试」+ 12 词 chips（两分支互斥，同一时刻只出现一处）；键盘区不再出现任何热门词。
+2. **键盘「阶梯对称式」居中置底**：
+   - `logic/QwertyKeyboard.kt` 新增 `object QwertyLayout`（纯函数）：键宽 66 / 键距 5 / 键高 46 / 行距 5 / 空格 210 / 删除清空 105（与旧版一致）；行宽 = Σ键宽 + (n−1)×键距 → 705 / 634 / 492 / 430；**行左缩进 = (最宽行宽 − 本行宽) / 2**，字母行等价 `(maxRowKeys − rowKeys)/2 × (keyW + gap)` = **0 / 35.5 / 106.5**（第 2 行缩进半键、第 3 行再向内 1 键），功能行居中缩进 **137.5**；整块键盘左缘 `(960 − 705)/2 = 127.5`；`rowCenterOnScreenDp(r)` 四行均为 **480 = 屏宽/2**；`keyCenterOnScreenDp(r, c)` 给出每键中心（第 1 行 Q 160.5 … P 799.5，第 2 行 A 196，第 3 行 Z 267）。
+   - `SearchActivity`：`keyboardPanel` 改为 `gravity = Gravity.CENTER_HORIZONTAL` + `setDesignPadding(4, 6, 4, 4)`（上下留 6/4 设计 dp、左右行自身居中留 ≥ 79.5 设计 dp）；每行 `WRAP_CONTENT` × `dp(QwertyLayout.KEY_HEIGHT_DP)`、键宽 `dp(QwertyLayout.keyWidthDp(key, rowIndex))`、键距 `dp(QwertyLayout.KEY_GAP_DP)`、行距 `dp(QwertyLayout.ROW_GAP_DP)`；结果区 `weight=1` 撑满上方 → 键盘块贴底（页面底部内容边距 38 设计 dp 之上）水平居中。
+   - **焦点环 / 放大余量**：最宽行 705 ≤ 内容区 864（960 − 2×48 安全边距），键盘左缘距屏幕边 127.5 设计 dp（≥ 焦点环外扩 2–3dp + 1.05× 放大 1.65dp + 余量）；`keyboardPanel` 与各行 `clipChildren=false` / `clipToPadding=false`，首行 / 末行 / 最左 / 最右均不被容器或屏幕裁切。
+   - **焦点链路不变**：键盘内 ↑↓ 仍按 `QwertyKeyboard.upTarget/downTarget` 逐行按列对齐（Z/X/C→空格、V/B/N→删除、M→清空）；最上行 ↑ → 上方结果 / 热门区；结果区 / 热门 ↓ → 回键盘；BACK 语义不变（结果 / 热门 / 输入条 → 回键盘 → 退出）；删除 / 清空 / 空格仍可用。
+3. **单测**（186 → **188 条全绿**）：
+   - `SearchLogicTest` 10 → **12 条**：新增 `qwertyKeyboardRowsAreCenteredSymmetricStaircase`（行键数 10/9/7/3、键宽/键距/键高/行距/功能键宽、行宽 705/634/492/430、缩进 0/35.5/106.5/137.5 且等于阶梯公式、四行中心均 = 480、字母行首末键中心关于 960 对称、Q/A/Z 中心 160.5/196/267、功能行左缘 265 右缘 695、最宽行 ≤ 内容区且两侧余量 ≥ 8 设计 dp）；新增 `keyboardHasNoTailChipsAndHotKeywordsOnlyInUpperHalf`（`SearchActivity` / `QwertyKeyboard` / `SearchQueries` 对 `tailChip/TailChip/tailCounts/chipsHolder/hotCursor/行尾热门词/行尾空位/行尾 chip` 0 命中；`buildKeyboard` 内无 `hotKeywords` / `Widgets.chip`；行宽 WRAP_CONTENT + 容器 `Gravity.CENTER_HORIZONTAL` + `QwertyLayout` 引用；上半屏恰两处热门词渲染、热门搜索标题仅 1 次、键盘构建与结果行之后不引用 `hotKeywords`）；原键盘布局 / 方向键 / 输入缓冲 / BACK / 搜索命中排序测试保持全绿。
+   - `UiComplianceTest`：搜索页断言改为「无 tailChip / TailChip / tailCounts / chipsHolder + 容器水平居中 + QwertyLayout」（原「行尾热门词限宽 96 / 按列对齐」断言删除）；版本断言 13 / 0.3.1。
+   - `PackNetworkTest`：UA `HowToCookTV/0.3.1`。合计 **188 条全绿**（0 failures / 0 errors）。
+4. **构建与归档**（`versionCode=13` / `versionName="0.3.1"`）：离线 `:app:testDebugUnitTest` 188 条、`:app:assembleDebug`、`:app:assembleRelease` 全过（主代码仅既有 4 条警告）。
+   - **`HowToCookTV_v0.3.1-release.apk`**：**34,790,336 B**，SHA-256 `eaf5b1b58156898ab904a374313537d667ff45f3faa45f64366d560c0102749e`（vc13 / 0.3.1；签名 `07d651df…62fc7`；无 `usesCleartextTraffic`；权限 INTERNET / ACCESS_NETWORK_STATE / REQUEST_INSTALL_PACKAGES；FileProvider `com.yexingyu.howtocook.tv.fileprovider` 保留；BuildConfig `PACK_MANIFEST_URL=…/releases/download/menu-packs/pack-manifest.json`、`APP_UPDATE_MANIFEST_URL=…/releases/latest/download/update.json`；dex：`HowToCookTV/0.3.1` 1、双 URL 各 1、无 `releases/latest/download/pack-manifest`、无 `10.192.`、无 `kuaishou/dongpiandi/Lantern/testkitchen`、无 `tailChip`/`buildTailChip`、`QwertyLayout` 3）；
+   - **`HowToCookTV_v0.3.1-debug.apk`**：**36,234,101 B**，SHA-256 `0b00f7c79033e51861fe1d11950467c6183e5a5c41545b4151366b397701701c`（vc13 / 0.3.1；debug cleartext 保留）。
+   - 数据未动：与 v0.3.0 release 包相比 **754 个 app assets 逐字节相同**（recipes `8bd150ae…` / attribution `32c564df…` / menu-pack `d2823b01…` v4 / search-index `053bf86c…` / tips `674e8d9a…` / placeholder `eec55bc3…`；covers 748 = 374 + 374）；debug / release assets 一致；测试菜 0；`02-apks` 的 v0.3.0 归档未动（`aa536be7…57c7` / `001f34b2…cf33f`）；不改 `update.json` 与 Release（由协调者发布）。
+
 ## 目录结构
 
 ```text
@@ -482,7 +505,7 @@ pack-v3.zip
         │   │   ├── DetailActivity.kt              # 详情页（两栏；`阶段 S · 标题` 步骤 + 附加内容 + 来源与许可）
         │   │   ├── CookActivity.kt                # 做饭模式（备料 / `阶段 S · 第 N 步 / 共 T 步` + 阶段第二行 / 计时器 / 完成）
         │   │   ├── CollectionActivity.kt          # 收藏页 / 最近观看页（mode=favorites|recent，连续滚动网格）
-        │   │   ├── SearchActivity.kt              # 搜索页（下半屏 26 键 QWERTY 键盘 + 行尾热门词；上半屏输入 / 候选 / 结果 / 热门搜索）
+        │   │   ├── SearchActivity.kt              # 搜索页（下半屏阶梯对称居中 26 键 QWERTY 键盘（只含按键）；上半屏输入 / 候选 / 结果 / 热门搜索）
         │   │   ├── SettingsActivity.kt            # 设置页（5 分组：应用信息 / 数据包 / 更新 / 存储 / 关于与许可（许可统计 + 逐图署名 + 估算/免责声明）；loading + 上次检查 + 重试）
         │   │   ├── data/
         │   │   │   ├── HowToCookModels.kt         # JSON 模型（recipes/tips/search-index/placeholder）
@@ -509,7 +532,7 @@ pack-v3.zip
         │   │   │   ├── DeepLinks.kt               # howtocooktv:// 深链解析（全部 IA 路由 + catalog + 别名）+ actionId 常量 + yyyyMMdd 日期种子
         │   │   │   ├── PanelProtocol.kt           # GHCP 1 协议常量 + 请求校验（what / protocolMajor / component / replyTo；不查 UID）
         │   │   │   ├── PanelSnapshot.kt           # GHCP 快照模型 + 9 卡构建（v2 + 全部菜谱；media_row 回落；≤65536 B）+ 封面 URI 规则
-        │   │   │   ├── QwertyKeyboard.kt          # 26 键 QWERTY 布局（A–Z + 空格/删除/清空 29 键）+ 方向键目标纯函数
+        │   │   │   ├── QwertyKeyboard.kt          # 26 键 QWERTY 布局（A–Z + 空格/删除/清空 29 键）+ 方向键目标纯函数 + QwertyLayout 阶梯对称居中几何
         │   │   │   ├── SearchInput.kt             # 搜索输入缓冲（字母大写 / 空格规则 / 删除 / 清空 / 热门词 set）
         │   │   │   ├── SearchQueries.kt           # 多词 AND + 命中方式小标（精确/首字母/全拼/菜名/别名/原料…）+ BACK 区域策略 / zoneFor
         │   │   │   ├── CookingSteps.kt            # 步骤展平（sectionNumber/sectionTotal/sectionPosition）+ StepCopy 步骤编号/阶段文案 + 计时器抽取/格式化
@@ -560,10 +583,11 @@ pack-v3.zip
                 └── logic/{BatchWindowTest,GridNavigationTest,SearchLogicTest,CookingStepsTest,StepHighlighterTest,
                            RecipeFiltersTest,TonightPickerTest,RecipeMetaTest,DeepLinksTest,PanelProtocolTest,PanelSnapshotTest,
                            LicenseSummaryTest}.kt
-                                                                # 4+4+10+9+7+4+4+5+6+4+7+5 条
+                                                                # 4+4+12+9+7+4+4+5+6+4+7+5 条
                                                                 # CookingStepsTest：展平 / 分段编号 StepCopy / 374 道 tag 正则 / 计时器
                                                                 # LicenseSummaryTest：许可分组映射 / 统计快照 / 署名文案 / 关于页行 / 合成样本
                                                                 # SearchLogicTest：键盘布局 / 方向键边界 / 输入缓冲 / BACK 策略（含 zoneFor）/ 首字母·全拼·精确命中与排序 / 「原料」小标
+                                                                #   + v0.3.1 阶梯对称居中几何（10/9/7+功能行、每行中心=480）/ 无 tailChip 残留 / 热门搜索只在上半屏
                                                                 # RecipeFiltersTest：筛选计数 / 谓词 / 卡片副信息 + 无时长规则全量 374 道固化
                                                                 # DeepLinksTest：全部深链路由 + catalog + 别名 + 编码 + 兜底 + 日期种子
                                                                 # PanelProtocolTest：协议校验 + 无 UID / 宿主包名检查 + Manifest 声明
@@ -583,7 +607,7 @@ set ANDROID_HOME=C:\Android\sdk
 gradlew.bat --no-daemon --console=plain --offline -Pkotlin.incremental=false ^
   -Pkotlin.compiler.execution.strategy=in-process :app:assembleDebug > build-logs\assembleDebug.log 2>&1
 
-:: 单测（当前 186 条）
+:: 单测（当前 188 条）
 gradlew.bat --no-daemon --console=plain --offline -Pkotlin.incremental=false ^
   -Pkotlin.compiler.execution.strategy=in-process :app:testDebugUnitTest > build-logs\testDebugUnitTest.log 2>&1
 ```
@@ -591,7 +615,7 @@ gradlew.bat --no-daemon --console=plain --offline -Pkotlin.incremental=false ^
 > 日志重定向建议用 `cmd /c "... > log 2>&1"`：PowerShell 的 `*>` 写 UTF-16LE 且会按控制台宽度折行，读编译错误时会断行。
 
 产物：`app/build/outputs/apk/debug/app-debug.apk`、`app/build/outputs/apk/release/app-release.apk`。
-本轮归档（**最终 v0.3.0**：W2 清洗 + 分段编号 + 来源许可 + 估算标注 + GHCP 快照 P0 修复 + App 自更新 + 封面成品图替换 41 道）：`C:\ks02\github-apk-sources\02-apks\HowToCookTV_v0.3.0-release.apk`（versionCode 12 / 0.3.0，**34,790,457 B**，SHA-256 `aa536be726efa8bfd810646757b12cc1023a9abedec08f4f512084ed756557c7`；固定 tag 菜单 URL / `releases/latest/download/update.json` 应用更新 URL、无明文、无测试菜）与 `HowToCookTV_v0.3.0-debug.apk`（**36,911,153 B**，SHA-256 `001f34b2bc47076837b8b63275bd237380262127c4474d2bb408bb8c717cf33f`）；v0.2.9（`HowToCookTV_v0.2.9-debug.apk`，35,753,111 B，SHA-256 `88ebed19…e38e`；W4 UI 整改）、v0.2.8（35,755,080 B，SHA-256 `5fd95830…a2a73`；GHCP 面板 + 深链）、v0.2.7（**35,579,189 B**，SHA-256 `eec94492…53da4`）、v0.2.6（35,569,303 B，`0c9e91fe…1fecab`）、v0.2.5（35,562,944 B，`be59acd2…c306f`）、v0.2.4（35,681,736 B，`56e0e1a2…5ab92`）与 v0.2.3 / v0.2.2 / v0.2.1 / v0.2.0 保留作对照。
+本轮归档（**v0.3.1 搜索页整改**：删键盘行尾热门词 + 阶梯对称居中）：`C:\ks02\github-apk-sources\02-apks\HowToCookTV_v0.3.1-release.apk`（versionCode 13 / 0.3.1，**34,790,336 B**，SHA-256 `eaf5b1b58156898ab904a374313537d667ff45f3faa45f64366d560c0102749e`）与 `HowToCookTV_v0.3.1-debug.apk`（**36,234,101 B**，SHA-256 `0b00f7c79033e51861fe1d11950467c6183e5a5c41545b4151366b397701701c`）；v0.3.0（`HowToCookTV_v0.3.0-release.apk`，34,790,457 B，SHA-256 `aa536be7…57c7`；W2 清洗 + 分段编号 + 来源许可 + 估算标注 + GHCP 快照 P0 + App 自更新 + 封面成品图替换 41 道；`HowToCookTV_v0.3.0-debug.apk` 36,911,153 B / `001f34b2…cf33f`）；v0.2.9（`HowToCookTV_v0.2.9-debug.apk`，35,753,111 B，SHA-256 `88ebed19…e38e`；W4 UI 整改）、v0.2.8（35,755,080 B，SHA-256 `5fd95830…a2a73`；GHCP 面板 + 深链）、v0.2.7（**35,579,189 B**，SHA-256 `eec94492…53da4`）、v0.2.6（35,569,303 B，`0c9e91fe…1fecab`）、v0.2.5（35,562,944 B，`be59acd2…c306f`）、v0.2.4（35,681,736 B，`56e0e1a2…5ab92`）与 v0.2.3 / v0.2.2 / v0.2.1 / v0.2.0 保留作对照。
 
 ## 签名
 
@@ -666,4 +690,5 @@ token、安全边距、字号、焦点态取自 `seed/ia-docs/tv-design-rules.md
 - 0.3.0：外部 `menu-pack.zip` / `pack-manifest.json` 仍是旧（未清洗）数据，需 W1/W2 重打并重算 sha256/size；未改导出层 `export.py`（源头修复见 `out/export-py-notes.md`）；`image-audit.md` 换图未做；4 篇空 `summary`、13 对重复步骤等源数据瑕疵保留；真机 / 主盒复验待协调者安排。
 - 0.3.0 自更新：`update.json` 与 `v0.3.0` Release（APK + update.json 同 Release、`/releases/latest` 指向 v0.3.0、`menu-packs` Release 设 `make_latest=false`）由 W1 发布；**`update.json` 的 size/sha256 必须用最终 release APK（34,790,457 B / `aa536be7…57c7`）真值**；App 内「检查应用更新 → 下载 → 安装 → 重开 0.3.0」与「安装未知应用」授权页待 W5 主盒实测；低速换镜像 / 4 段并行实际速度待主盒确认。
 - 0.3.0 封面：41 道成品图替换封面许可均为 `unknown (web)`（来源网页公开图片、未标注明确许可，仅作菜品示意图；sourcePageUrl/imageUrl/site/note 已记录，逐图见 `attribution.json`）；如需可商用素材需另行替换；主封面许可统计随之为 Unlicense 148 / CC BY-SA 88 / CC BY 48 / CC0 23 / 公有领域 4 / 网页来源未标注 63。
+- 0.3.1 搜索页：键盘「阶梯对称式」居中置底（含功能行）与删行尾热门词已通过纯函数几何 + 源码护栏单测验证，但**未上机**（按约定不操作盒子）：首行/末行/最左/最右焦点环与 1.05× 放大实际观感、上下两区比例待主盒复验；`update.json` 与 Release 由协调者发布（v0.3.1 的 size/sha256 用 `02-apks\HowToCookTV_v0.3.1-release.apk` 真值）。
 - 详见 `PROGRESS.md`「v0.3.0 合入 W2 清洗/护栏/许可」「0.2.9 W4 UI 整改」「0.2.8 GHCP 面板 + 深链」「0.2.7 搜索页改版」「0.2.7 补充：检查更新 404/超时修复」「0.2.6 小修复包」与「0.2.5 菜单数据包更新链路」。

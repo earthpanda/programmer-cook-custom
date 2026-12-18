@@ -18,7 +18,8 @@ data class QwertyKey(
  * - 方向键目标用纯函数给出，Activity 只负责把目标键映射成 View：
  *   [upTarget] 返回 null = 已在最上行（焦点交给上方结果 / 热门区）；
  *   [downTarget] 返回 null = 已在功能行（原地停住）；
- *   [leftTarget] / [rightTarget] 返回 null = 行首 / 行尾（Activity 在行尾接热门词 chip 或原地停住）。
+ *   [leftTarget] / [rightTarget] 返回 null = 行首 / 行尾（原地停住；键盘区只含按键，热门搜索只在未输入时显示在上半屏）。
+ * - 布局几何（[QwertyLayout]）：字母三行每行以屏幕中心线为轴水平居中（阶梯对称式），功能行居中；整块键盘居中置底。
  */
 object QwertyKeyboard {
     val rows: List<List<QwertyKey>> = listOf(
@@ -94,10 +95,91 @@ object QwertyKeyboard {
         return if (c == 0) null else rows[r][c - 1]
     }
 
-    /** →：行内右移；行尾返回 null（Activity 接该行行尾的热门词 chip，没有则原地停住）。 */
+    /** →：行内右移；行尾返回 null（Activity 原地停住）。 */
     fun rightTarget(key: QwertyKey): QwertyKey? {
         val (r, c) = positionOf(key) ?: return null
         val row = rows[r]
         return if (c >= row.lastIndex) null else row[c + 1]
+    }
+}
+
+/**
+ * 键盘几何（v0.3.1「阶梯对称式」居中置底，纯函数可单测；Activity 按这些数值布局）：
+ * - 字母三行 QWERTYUIOP(10) / ASDFGHJKL(9) / ZXCVBNM(7)：每行以屏幕中心线（960 设计 dp 宽时 x=480）为轴水平居中，
+ *   等价于传统 QWERTY 阶梯缩进：
+ *   行左缩进 = (maxRowKeys - rowKeys) / 2 × (keyW + gap) → 第 1 行 0、第 2 行 35.5、第 3 行 106.5 设计 dp
+ *   （第 2 行相对第 1 行缩进半键、第 3 行再向内 1 键）；左右对称、整体居中，不靠左；
+ * - 功能行（空格 210 / 删除 105 / 清空 105 + 两个 5 间隙 = 430 设计 dp）同样居中：缩进 (705 − 430) / 2 = 137.5；
+ * - 键宽 66 / 键距 5 / 键高 46 / 行距 5 与旧版一致；最宽行 705 ≤ 有效内容宽（960 − 2×48 安全边距 = 864），
+ *   行两侧留有 ≥ 79.5 设计 dp 空余，焦点环（外扩 2–3dp）与放大 1.05× 不会被屏幕边缘或容器裁切；
+ * - 整块键盘在页面底部（结果区 weight=1 撑满上方，键盘跟在后面贴底）水平居中。
+ */
+object QwertyLayout {
+    const val KEY_WIDTH_DP = 66f
+    const val KEY_GAP_DP = 5f
+    const val KEY_HEIGHT_DP = 46f
+    const val ROW_GAP_DP = 5f
+    const val SPACE_KEY_WIDTH_DP = 210f
+    const val FUNCTION_KEY_WIDTH_DP = 105f
+
+    /** 设计画布宽（960 设计 dp；屏幕中心线 x = 480）。 */
+    const val DESIGN_SCREEN_WIDTH_DP = 960f
+
+    /** 最宽行键数（第 1 行 10 键）——阶梯缩进与整体居中的基准。 */
+    val MAX_LETTER_KEYS: Int = QwertyKeyboard.rows.take(3).maxOf { it.size }
+
+    /** 各行键数：[10, 9, 7, 3]（三行字母 + 功能行）。 */
+    val ROW_KEY_COUNTS: List<Int> get() = QwertyKeyboard.rows.map { it.size }
+
+    /** 单键宽（设计 dp）：字母键 66；功能行空格 210、删除/清空 105。 */
+    fun keyWidthDp(key: QwertyKey, rowIndex: Int): Float = if (rowIndex < 3) {
+        KEY_WIDTH_DP
+    } else if (key.kind == QwertyKeyKind.SPACE) {
+        SPACE_KEY_WIDTH_DP
+    } else {
+        FUNCTION_KEY_WIDTH_DP
+    }
+
+    /** 行总宽（设计 dp）：Σ键宽 + (n−1)×键距。 */
+    fun rowWidthDp(rowIndex: Int): Float {
+        val keys = QwertyKeyboard.rows.getOrNull(rowIndex) ?: return 0f
+        if (keys.isEmpty()) return 0f
+        return keys.sumOf { keyWidthDp(it, rowIndex).toDouble() }.toFloat() + KEY_GAP_DP * (keys.size - 1)
+    }
+
+    /** 最宽行宽（第 1 行 10 键 = 705 设计 dp）：整块键盘的居中宽度基准。 */
+    fun maxRowWidthDp(): Float = rowWidthDp(0)
+
+    /**
+     * 行左缩进（设计 dp，相对整块键盘左缘）= (最宽行宽 − 本行宽) / 2；
+     * 字母行等价于 (maxRowKeys − rowKeys) / 2 × (keyW + gap)：0 / 35.5 / 106.5；功能行 137.5。
+     */
+    fun rowLeftInsetDp(rowIndex: Int): Float = (maxRowWidthDp() - rowWidthDp(rowIndex)) / 2f
+
+    /** 字母行阶梯缩进公式（供单测对照）。 */
+    fun letterRowInsetFormulaDp(rowIndex: Int): Float {
+        val keys = QwertyKeyboard.rows[rowIndex].size
+        return (MAX_LETTER_KEYS - keys) / 2f * (KEY_WIDTH_DP + KEY_GAP_DP)
+    }
+
+    /** 整块键盘左缘在屏幕上的 x（设计 dp）：(960 − 705) / 2 = 127.5（水平居中）。 */
+    fun keyboardLeftOnScreenDp(): Float = (DESIGN_SCREEN_WIDTH_DP - maxRowWidthDp()) / 2f
+
+    /** 某行左缘在屏幕上的 x（设计 dp）。 */
+    fun rowLeftOnScreenDp(rowIndex: Int): Float = keyboardLeftOnScreenDp() + rowLeftInsetDp(rowIndex)
+
+    /** 某行右缘在屏幕上的 x（设计 dp）。 */
+    fun rowRightOnScreenDp(rowIndex: Int): Float = rowLeftOnScreenDp(rowIndex) + rowWidthDp(rowIndex)
+
+    /** 某行中点在屏幕上的 x（设计 dp）——所有行都应等于屏幕中心 480。 */
+    fun rowCenterOnScreenDp(rowIndex: Int): Float = (rowLeftOnScreenDp(rowIndex) + rowRightOnScreenDp(rowIndex)) / 2f
+
+    /** 某键中心在屏幕上的 x（设计 dp）。 */
+    fun keyCenterOnScreenDp(rowIndex: Int, colIndex: Int): Float {
+        val keys = QwertyKeyboard.rows.getOrNull(rowIndex) ?: return 0f
+        val key = keys.getOrNull(colIndex) ?: return 0f
+        var left = rowLeftOnScreenDp(rowIndex)
+        for (i in 0 until colIndex) left += keyWidthDp(keys[i], rowIndex) + KEY_GAP_DP
+        return left + keyWidthDp(key, rowIndex) / 2f
     }
 }

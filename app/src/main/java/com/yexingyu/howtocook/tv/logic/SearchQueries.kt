@@ -49,7 +49,7 @@ enum class SearchFocusZone {
     /** 上半屏结果列表 / 热门词 chips。 */
     RESULT_OR_HOT,
 
-    /** 下半屏 26 键键盘（含行尾热门词 chip）。 */
+    /** 下半屏 26 键键盘（只含按键；v0.3.1 起不放任何词卡）。 */
     KEYBOARD,
 
     /** 其它（顶栏 / 输入显示等）。 */
@@ -72,7 +72,7 @@ object SearchBackPolicy {
 
     /**
      * 焦点区域判定（按 0.2.9 W4-15：上半屏的输入条也归「结果区」，BACK 先回键盘；返回按钮 / 其它 → 退出）：
-     * - 聚焦在键盘面板（含行尾热门词 chip）→ [SearchFocusZone.KEYBOARD]；
+     * - 聚焦在键盘面板（字母键 / 功能键）→ [SearchFocusZone.KEYBOARD]；
      * - 聚焦在上半屏结果列表 / 热门词 / 输入条 → [SearchFocusZone.RESULT_OR_HOT]（BACK → 回键盘）；
      * - 返回按钮、无焦点 → [SearchFocusZone.OTHER]（BACK → 退出搜索页）。
      */

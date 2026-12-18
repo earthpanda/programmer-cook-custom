@@ -61,7 +61,7 @@ class PackNetworkTest {
         assertEquals(12_000, PackNetwork.READ_TIMEOUT_MS)
         assertEquals(6_000, PackNetwork.DOWNLOAD_CONNECT_TIMEOUT_MS)
         assertEquals(15_000, PackNetwork.DOWNLOAD_READ_TIMEOUT_MS)
-        assertEquals("HowToCookTV/0.3.0", PackNetwork.USER_AGENT)
+        assertEquals("HowToCookTV/0.3.1", PackNetwork.USER_AGENT)
 
         // 404 判定（尚未发布数据包）：HTTP 404 异常 / 包装后的 / 普通 IOException 带 HTTP 404 都算；其它不算
         assertTrue(PackNetworkErrors.isNotFound(PackNetworkException(PackNetworkErrorKind.HTTP_STATUS, 404, "HTTP 404")))
