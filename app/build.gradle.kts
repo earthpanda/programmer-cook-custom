@@ -31,7 +31,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = 54
-        versionName = "0.5.0-dev"
+        versionName = "0.5.0"
         buildConfigField("String", "PACK_MANIFEST_URL", "\"$packManifestUrl\"")
         buildConfigField("String", "APP_UPDATE_MANIFEST_URL", "\"$updateManifestUrl\"")
     }

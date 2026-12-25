@@ -314,8 +314,8 @@ class UiComplianceTest {
         assertFalse(src("logic/PanelSnapshot.kt").contains("按食材"))
         // 版本：v0.5.0-dev / vc17（v0.5.1 §9 反馈修复）
         val gradle = File(appMain.parentFile?.parentFile, "build.gradle.kts").readText(Charsets.UTF_8)
-        assertTrue(gradle.contains("versionCode = 53"))
-        assertTrue(gradle.contains("versionName = \"0.5.0-dev\""))
+        assertTrue(gradle.contains("versionCode = 54"))
+        assertTrue(gradle.contains("versionName = \"0.5.0\""))
     }
 
     /**

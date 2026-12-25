@@ -3,7 +3,7 @@
 把 [HowToCook](https://github.com/Anduin2017/HowToCook)（Unlicense）的 **374 道菜谱** 做成遥控器好用的 Android TV 应用：离线优先、1080p、10-foot 界面。
 
 - 包名：`com.yexingyu.howtocook.tv`（minSdk 26 / targetSdk 35）
-- 当前版本：**`0.5.0-dev`（versionCode 54）**
+- 当前版本：**`0.5.0`（versionCode 54）**
 - 视觉：**「宋韵食帖」** 暖纸 `#F5EFE3` + 朱砂 `#B0422A` + 墨 `#2A1C12` + 宋体标题 + 水彩分类图标 + 印章；GenTV 面板为深色墨瓷/暖暮胡桃整屏
 
 ## 功能
@@ -34,3 +34,4 @@ adb install -r -g -t app\build\outputs\apk\debug\app-debug.apk
 - 字体：Noto Serif SC（OFL）、ZCOOL XiaoWei（OFL，见 `assets/fonts/OFL-ZCOOLXiaoWei.txt`）
 - 图标与装饰：应用自绘 / Gemini 生成（无第三方版权）
 - 本应用仅做展示与聚合；菜谱文字版权归原作者与 HowToCook 贡献者
+
