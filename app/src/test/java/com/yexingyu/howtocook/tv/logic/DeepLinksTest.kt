@@ -6,6 +6,7 @@ import com.yexingyu.howtocook.tv.data.RecipeRepositoryTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.URLDecoder
@@ -16,6 +17,10 @@ import java.util.TimeZone
  * `howtocooktv://` 深链解析 + 今日推荐日期种子单测（0.2.8，纯 Kotlin）：
  * 全部 IA §1.3 路由（home / daily / tonight / continue / category / recipe / cook / search / favorites / recent / settings）、
  * 分类别名（`category?c=`）、URI 编码中文、未知路由与坏参数兜底、actionId 常量、`yyyyMMdd` 日期种子确定性。
+ *
+ * 0.5.0 整改①（删除整套做饭模式）：`continue` 与 `cook?id=...` 仍在解析层保留兼容（解析不崩，返回对应路由对象），
+ * 路由落点改由 MainActivity 决定——`continue` → 首页（聚焦 Hero「查看做法」）、`cook?id=` → 对应菜谱详情页。
+ * 面板九卡第 3 张已改为「早餐」分类卡（`howtocooktv://category/breakfast`），这里固化其可解析性。
  */
 class DeepLinksTest {
 
@@ -142,6 +147,12 @@ class DeepLinksTest {
         assertEquals(DeepLinkRoute.Category("meat_dish"), DeepLinks.parse(DeepLinks.categoryAction("meat_dish")))
         assertEquals(DeepLinkRoute.Category("vegetable_dish"), DeepLinks.parse(DeepLinks.categoryAction("vegetable_dish")))
         assertEquals(DeepLinkRoute.Category("soup"), DeepLinks.parse(DeepLinks.categoryAction("soup")))
+        // 0.5.0 面板九卡第 3 张「早餐」分类卡：actionId 可被路由解析回早餐分类
+        assertEquals("howtocooktv://category/breakfast", DeepLinks.categoryAction("breakfast"))
+        assertEquals(DeepLinkRoute.Category("breakfast"), DeepLinks.parse(DeepLinks.categoryAction("breakfast")))
+        // 旧 continue / cook 路由仅解析层兼容（不崩，路由对象不变；MainActivity 落首页 / 详情页）
+        assertEquals(DeepLinkRoute.Continue, DeepLinks.parse("howtocooktv://continue"))
+        assertEquals(DeepLinkRoute.Cook("a/b", null), DeepLinks.parse("howtocooktv://cook?id=${DeepLinks.encodeComponent("a/b")}"))
     }
 
     @Test
@@ -199,5 +210,95 @@ class DeepLinksTest {
             recipe!!.id
         }
         assertTrue("一周内应至少出现 2 道不同菜", week.distinct().size >= 2)
+    }
+
+    // ------------------------------------------------------------------------------------------
+    // vc50：面板 actionId 上限 80 字符 —— recipeAction 用 actionComponent（只转义破坏查询解析的字符）
+    // ------------------------------------------------------------------------------------------
+
+    @Test
+    fun recipeActionFitsHostActionIdLimitForAllRecipes() {
+        val repo = RecipeRepository(DirectoryAssetSource(RecipeRepositoryTest.assetsRoot()))
+        repo.preload()
+        val all = repo.allRecipes()
+        assertEquals(374, all.size)
+        for (recipe in all) {
+            val action = DeepLinks.recipeAction(recipe.id)
+            assertTrue("actionId 超 80 字符（${action.length}）：${recipe.id} -> $action", action.length <= 80)
+            assertEquals("recipeAction 必须可解析回同一菜谱：${recipe.id}", DeepLinkRoute.Recipe(recipe.id), DeepLinks.parse(action))
+        }
+
+        // 破坏查询解析的字符必须转义；斜杠 / 中文保持原样（长度可控）
+        val tricky = "a/b c+d&e=f%20#g?h"
+        val trickyAction = DeepLinks.recipeAction(tricky)
+        assertTrue("特殊字符 id 的 actionId 也应 ≤80：$trickyAction", trickyAction.length <= 80)
+        assertFalse("& / # / ? 不得原样出现在 actionId 里", trickyAction.contains('&') || trickyAction.contains('#'))
+        assertEquals(DeepLinkRoute.Recipe(tricky), DeepLinks.parse(trickyAction))
+
+        // encodeComponent 语义保持全量 %XX（搜索 / 分类等既有编码不受影响）
+        assertEquals("howtocooktv://recipe?id=meat_dish%2F%E7%BA%A2%E7%83%A7%E8%82%89", "howtocooktv://recipe?id=" + DeepLinks.encodeComponent("meat_dish/红烧肉"))
+        assertEquals("a/b 中", URLDecoder.decode(DeepLinks.encodeComponent("a/b 中"), "UTF-8"))
+    }
+
+    // ------------------------------------------------------------------------------------------
+    // vc51：recipeActionCompact —— 原样 id（不百分号编码）+ 宿主 80 字符上限 + 原样回读
+    // ------------------------------------------------------------------------------------------
+
+    @Test
+    fun vc51CompactRecipeActionFitsHostLimitAndRoundTripsAllRecipes() {
+        val repo = RecipeRepository(DirectoryAssetSource(RecipeRepositoryTest.assetsRoot()))
+        repo.preload()
+        val all = repo.allRecipes()
+        assertEquals(374, all.size)
+        assertEquals("宿主 actionId 上限常量与 PanelLayout 对齐", 80, DeepLinks.MAX_ACTION_ID)
+
+        var minLen = Int.MAX_VALUE
+        var maxLen = 0
+        for (recipe in all) {
+            val id = recipe.id
+            assertTrue("真实 id 非空", id.isNotEmpty())
+            assertFalse("真实 id 不含 & # ? % + 与空白：$id", id.any { it in "&#?%+ " } || id.any { it.isWhitespace() })
+            val compact = DeepLinks.recipeActionCompact(id)
+            assertNotNull("compact 必须非空：$id", compact)
+            val action = compact!!
+            assertEquals("compact 必须是原样 id（不百分号编码）：$id", "howtocooktv://recipe?id=$id", action)
+            assertTrue("compact 超 ${DeepLinks.MAX_ACTION_ID} 字符（${action.length}）：$id -> $action", action.length <= DeepLinks.MAX_ACTION_ID)
+            assertEquals("compact 必须解析回同一菜（含中文与 /）：$id", DeepLinkRoute.Recipe(id), DeepLinks.parse(action))
+            minLen = minOf(minLen, action.length)
+            maxLen = maxOf(maxLen, action.length)
+        }
+        // 374 道实测：前缀 24 + id（7–31）→ 31–55 字符，恒 ≤80
+        assertEquals(31, minLen)
+        assertEquals(55, maxLen)
+
+        // 中文 + 斜杠原样回读（含 热干面）
+        assertEquals(
+            DeepLinkRoute.Recipe("vegetable_dish/拔丝土豆/拔丝土豆"),
+            DeepLinks.parse(DeepLinks.recipeActionCompact("vegetable_dish/拔丝土豆/拔丝土豆")!!),
+        )
+        assertEquals(
+            DeepLinkRoute.Recipe("staple/热干面"),
+            DeepLinks.parse(DeepLinks.recipeActionCompact("staple/热干面")!!),
+        )
+
+        // 非法 id → null（调用方回落 recipeAction / 固定路由）
+        assertNull(DeepLinks.recipeActionCompact(""))
+        assertNull(DeepLinks.recipeActionCompact("   "))
+        for (bad in listOf("a&b", "a#b", "a?b", "a%b", "a+b", "a b", "a\tb", "a\nb", "a\u0000b", " id")) {
+            assertNull("含非法字符应返回 null：[$bad]", DeepLinks.recipeActionCompact(bad))
+        }
+
+        // 长度边界：前缀 24 + id 56 = 80 → 允许；id 57 → 81 → null
+        val fit = "x".repeat(56)
+        val fitAction = DeepLinks.recipeActionCompact(fit)
+        assertNotNull(fitAction)
+        assertEquals(80, fitAction!!.length)
+        assertEquals(DeepLinkRoute.Recipe(fit), DeepLinks.parse(fitAction))
+        assertNull(DeepLinks.recipeActionCompact("x".repeat(57)))
+
+        // 含非法字符的 id 走 recipeAction（只转义必要字符）仍可往返
+        val tricky = "a/b c+d&e=f%20#g?h"
+        assertNull(DeepLinks.recipeActionCompact(tricky))
+        assertEquals(DeepLinkRoute.Recipe(tricky), DeepLinks.parse(DeepLinks.recipeAction(tricky)))
     }
 }

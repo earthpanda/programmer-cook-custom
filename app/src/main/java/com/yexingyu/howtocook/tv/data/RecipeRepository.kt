@@ -1,6 +1,9 @@
 package com.yexingyu.howtocook.tv.data
 
+import com.yexingyu.howtocook.tv.StartupTrace
+import com.yexingyu.howtocook.tv.logic.RecipeFilters
 import kotlinx.serialization.KSerializer
+import java.io.File
 import kotlin.random.Random
 
 /** 一次加载完成的离线数据集（recipes + search-index + placeholder + tips）。 */
@@ -10,6 +13,19 @@ data class RecipeCatalog(
     val placeholder: PlaceholderFile,
     val tips: List<Tip>,
     val palettes: PlaceholderPaletteMap,
+)
+
+/**
+ * vc30：首页首屏快速数据（[preloadHome] 的结果）。
+ * - [recipes]：与全量菜谱同序同 id，但只保证首页渲染字段（菜名 / 分类 / 简介 / 时长 / 难度 / 热量 / 封面 / 标签 / 工具）
+ *   以及「空气炸锅」场景筛选结果；steps / ingredients / 搜索索引 / tips 等仍需 [RecipeRepository.preload] 全量解析；
+ * - [complete]：true = 没有首页索引（外部数据包）已回退全量解析，[recipes] 即完整菜谱；
+ *   false = 轻量索引，全量数据由后台补齐。
+ */
+data class HomeCatalog(
+    val recipes: List<Recipe>,
+    val palettes: PlaceholderPaletteMap,
+    val complete: Boolean,
 )
 
 data class CategorySummary(
@@ -56,9 +72,23 @@ class RecipeRepository(
     private val random: Random = Random.Default,
     private val files: MenuPackFiles = MenuPackFiles(),
     private val defaultSourceId: String = SourceIds.DEFAULT,
+    /** vc31：外部数据包首页索引扫描缓存的目录（null = 不缓存；单测默认不落盘）。 */
+    private val homeCacheDir: File? = null,
+    /** vc31：缓存键（`<packId>-v<packVersion>`；空 = 不缓存）。 */
+    private val homeCacheKey: String = "",
 ) {
     private val catalogHolder: Lazy<RecipeCatalog> =
         lazy(LazyThreadSafetyMode.SYNCHRONIZED) { loadCatalog() }
+
+    /** vc30：首页快速索引（有 `data/home-index.json` 时只解析首页字段；否则回退完整目录）。 */
+    private val homeHolder: Lazy<HomeCatalog> =
+        lazy(LazyThreadSafetyMode.SYNCHRONIZED) { loadHomeCatalog() }
+
+    private val homeByIdHolder: Lazy<Map<String, Recipe>> =
+        lazy(LazyThreadSafetyMode.SYNCHRONIZED) { homeRecipes().associateBy { it.id } }
+
+    private val homeByUidHolder: Lazy<Map<String, Recipe>> =
+        lazy(LazyThreadSafetyMode.SYNCHRONIZED) { homeRecipes().associateBy { it.uid } }
 
     private val recipesHolder: Lazy<List<Recipe>> =
         lazy(LazyThreadSafetyMode.SYNCHRONIZED) { catalog.recipesFile.recipes }
@@ -81,18 +111,54 @@ class RecipeRepository(
     private val recipeByUidMap: Map<String, Recipe> get() = recipeByUidHolder.value
     private val entryById: Map<String, SearchEntry> get() = entryByIdHolder.value
 
-    /** 触发一次完整加载（可在后台线程预热；重复调用只解析一次）。 */
-    fun preload(): RecipeCatalog = catalog
+    /**
+     * 触发一次完整加载（可在后台线程预热；重复调用只解析一次）。
+     * vc29：除 catalog（4 个 JSON）外，把页面首帧会读到的派生缓存（recipes 列表 / id 与 uid 索引 / 分类计数）
+     * 也一并在调用线程（Dispatchers.IO 或进程启动预热线程）算好，避免首次 `recipeCount` / `categories()` /
+     * `recipeById` 落到主线程上做 map 构建。
+     */
+    fun preload(): RecipeCatalog {
+        val loaded = catalog
+        recipesHolder.value
+        recipeByIdHolder.value
+        recipeByUidHolder.value
+        categoryCountHolder.value
+        return loaded
+    }
+
+    /**
+     * vc30：首页首屏快速加载（可在后台线程提前预热；重复调用只解析一次）。
+     * - 随包存在 `data/home-index.json` → 只解析首页字段（~235KB，冷启动 ~50ms 级），
+     *   与全量菜谱同序同 id，可直接驱动 Hero / 一桌菜 / 5 个场景行；
+     * - 外部数据包 / 索引缺失 / 索引异常 → 回退完整目录 [catalog]（complete = true）。
+     * 全量数据（steps / 搜索索引 / tips）仍由 [preload] 解析；首页只读 [homeRecipes] / [homeRecipeById] 等轻量接口。
+     */
+    fun preloadHome(): HomeCatalog = homeHolder.value
+
+    /** 首页渲染用菜谱列表（轻量索引或全量回退；同序同 id）。 */
+    fun homeRecipes(): List<Recipe> = homeHolder.value.recipes
+
+    /** 首页侧栏离线数（= 首页菜谱条数；不触发全量解析）。 */
+    val homeRecipeCount: Int get() = homeHolder.value.recipes.size
+
+    fun homePalettes(): PlaceholderPaletteMap = homeHolder.value.palettes
+
+    /** 首页用的 id 查询（只保证首页字段）；其它页面仍走全量 [recipeById]。 */
+    fun homeRecipeById(id: String): Recipe? = homeByIdHolder.value[id]
+
+    /** 首页用的 uid 顺序查询（今晚菜单 / 一桌菜）。 */
+    fun homeRecipesByUids(uids: List<String>): List<Recipe> = uids.mapNotNull { homeByUidHolder.value[it] }
 
     fun catalog(): RecipeCatalog = catalog
 
     fun allRecipes(): List<Recipe> = recipes
 
-    val recipeCount: Int get() = recipes.size
+    /** 菜谱总数：首页走轻量索引即可得（不触发 3MB recipes.json 全量解析）。 */
+    val recipeCount: Int get() = homeRecipeCount
 
     fun recipeById(id: String): Recipe? = recipeById[id]
 
-    /** 按全局键 uid（`sourceId:id`）取菜谱（收藏 / 最近观看 / 进度都用 uid 作键）。 */
+    /** 按全局键 uid（`sourceId:id`）取菜谱（收藏 / 最近观看 / 今晚菜单都用 uid 作键）。 */
     fun recipeByUid(uid: String): Recipe? = recipeByUidMap[uid]
 
     /** 按给定 uid 顺序取菜谱，未知 uid 自动跳过（收藏 / 最近观看用）。 */
@@ -346,25 +412,55 @@ class RecipeRepository(
         raw.trim().lowercase().replace(Regex("\\s+"), "")
 
     private fun loadCatalog(): RecipeCatalog {
-        val rawRecipesFile = readJson(files.recipes, RecipesFile.serializer())
+        // vc29：4 个 JSON 互不依赖 → 两个线程并发解析（3MB recipes.json 与 search-index / placeholder / tips 重叠，
+        // 实测 ~1.95s → ~1.58s）。任一解析失败在 join 后按原异常抛出，语义与串行一致。
+        val lock = Any()
+        var rawRecipesFile: RecipesFile? = null
+        var others: Triple<SearchIndexFile, PlaceholderFile, TipsFile>? = null
+        var failure: Throwable? = null
+        fun fail(t: Throwable) {
+            synchronized(lock) { if (failure == null) failure = t }
+        }
+
+        val tipsPath = files.tips
+        val hasTips = tipsPath.isNotBlank() && source.exists(tipsPath)
+        val recipesThread = Thread({
+            runCatching { readJson(files.recipes, RecipesFile.serializer()) }
+                .onSuccess { synchronized(lock) { rawRecipesFile = it } }
+                .onFailure { fail(it) }
+        }, "howtocook-json-recipes")
+        val othersThread = Thread({
+            runCatching {
+                val si = readJson(files.searchIndex, SearchIndexFile.serializer())
+                val ph = readJson(files.placeholder, PlaceholderFile.serializer())
+                val tp = if (!hasTips) TipsFile() else readJson(tipsPath, TipsFile.serializer())
+                synchronized(lock) { others = Triple(si, ph, tp) }
+            }.onFailure { fail(it) }
+        }, "howtocook-json-others")
+        recipesThread.start()
+        othersThread.start()
+        recipesThread.join()
+        othersThread.join()
+        failure?.let { throw it }
+        val rawRecipes = rawRecipesFile ?: error("assets 缺少 ${files.recipes}")
+        val (rawSearchIndex, placeholder, tipsFile) = others ?: error("assets 缺少 ${files.searchIndex}")
+
         val packSourceId = when {
-            rawRecipesFile.sourceId.isNotBlank() && rawRecipesFile.sourceId != SourceIds.DEFAULT ->
-                rawRecipesFile.sourceId
+            rawRecipes.sourceId.isNotBlank() && rawRecipes.sourceId != SourceIds.DEFAULT ->
+                rawRecipes.sourceId
             defaultSourceId.isNotBlank() -> defaultSourceId
             else -> SourceIds.DEFAULT
         }
         val recipesFile = if (packSourceId == SourceIds.DEFAULT) {
-            rawRecipesFile
+            rawRecipes
         } else {
-            rawRecipesFile.copy(
+            rawRecipes.copy(
                 sourceId = packSourceId,
-                recipes = rawRecipesFile.recipes.map { recipe ->
+                recipes = rawRecipes.recipes.map { recipe ->
                     if (recipe.sourceId == SourceIds.DEFAULT) recipe.copy(sourceId = packSourceId) else recipe
                 },
             )
         }
-
-        val rawSearchIndex = readJson(files.searchIndex, SearchIndexFile.serializer())
         val searchIndex = if (packSourceId == SourceIds.DEFAULT) {
             rawSearchIndex
         } else {
@@ -374,14 +470,6 @@ class RecipeRepository(
                 },
             )
         }
-        val placeholder = readJson(files.placeholder, PlaceholderFile.serializer())
-        // 外部数据包可能不带 tips（正式数据包 zip 只要求 menu-pack / recipes / search-index / placeholder / covers）；
-        // 缺省时 tips 为空列表，内置包仍读 assets/data/tips.json（19 篇）。
-        val tipsFile = if (files.tips.isBlank() || !source.exists(files.tips)) {
-            TipsFile()
-        } else {
-            readJson(files.tips, TipsFile.serializer())
-        }
         return RecipeCatalog(
             recipesFile = recipesFile,
             searchIndex = searchIndex,
@@ -389,6 +477,144 @@ class RecipeRepository(
             tips = tipsFile.tips,
             palettes = PlaceholderPalettes.from(placeholder),
         )
+    }
+
+    /**
+     * vc30/vc31：首页快速加载 ——
+     * 1) 随包存在 `data/home-index.json` → 只解析首页字段（内置包，~235KB）；
+     * 2) 外部数据包（通常没有 home-index）→ 优先读本地上次扫描缓存 [homeCacheDir]，否则
+     *    [HomeIndexScanner] 轻量扫一遍 recipes.json（只抽首页字段、不解析 steps/ingredients）并回写缓存；
+     *    结果与 home-index 同构（`complete = false`，全量数据仍由首帧后后台 `preload()` 补齐）；
+     * 3) 扫描失败（recipes.json 缺失 / 结构异常）→ 回退完整目录（旧语义，`complete = true`）。
+     */
+    private fun loadHomeCatalog(): HomeCatalog {
+        val t0 = StartupTrace.nowMs()
+        val index = runCatching { readHomeIndex() }.getOrNull()
+        val tIndex = StartupTrace.nowMs()
+        if (index != null && index.recipes.isNotEmpty()) {
+            val placeholder = readJson(files.placeholder, PlaceholderFile.serializer())
+            val tPlaceholder = StartupTrace.nowMs()
+            val catalog = HomeCatalog(
+                recipes = index.toHomeRecipes(defaultSourceId),
+                palettes = PlaceholderPalettes.from(placeholder),
+                complete = false,
+            )
+            StartupTrace.markExtra(
+                "repo_home_index_done",
+                "index=${tIndex - t0}ms placeholder=${tPlaceholder - tIndex}ms map=${StartupTrace.nowMs() - tPlaceholder}ms total=${StartupTrace.nowMs() - t0}ms thread=${Thread.currentThread().name}",
+            )
+            return catalog
+        }
+        // vc31：外部数据包（无 home-index）：先读扫描缓存，没有再轻量扫描 recipes.json（只抽首页字段）
+        val tPack = StartupTrace.nowMs()
+        val cached = runCatching { readCachedHomeIndex() }.getOrNull()
+        val tCache = StartupTrace.nowMs()
+        val scanned = cached ?: runCatching { scanHomeIndex() }.getOrNull()
+        val tScan = StartupTrace.nowMs()
+        if (scanned != null && scanned.recipes.isNotEmpty()) {
+            val placeholder = readJson(files.placeholder, PlaceholderFile.serializer())
+            val tPlaceholder = StartupTrace.nowMs()
+            val catalog = HomeCatalog(
+                recipes = scanned.toHomeRecipes(defaultSourceId),
+                palettes = PlaceholderPalettes.from(placeholder),
+                complete = false,
+            )
+            StartupTrace.markExtra(
+                "repo_home_scan_done",
+                "cacheHit=${cached != null} cache=${tCache - tPack}ms scan=${tScan - tCache}ms placeholder=${tPlaceholder - tScan}ms map=${StartupTrace.nowMs() - tPlaceholder}ms total=${StartupTrace.nowMs() - t0}ms thread=${Thread.currentThread().name}",
+            )
+            return catalog
+        }
+        val loaded = catalog
+        StartupTrace.markExtra(
+            "repo_home_full_fallback_done",
+            "dur=${StartupTrace.nowMs() - t0}ms thread=${Thread.currentThread().name}",
+        )
+        return HomeCatalog(
+            recipes = loaded.recipesFile.recipes,
+            palettes = loaded.palettes,
+            complete = true,
+        )
+    }
+
+    // ---------------------------------------------------------------- vc31：外部数据包首页扫描 + 缓存
+
+    private fun homeCacheFile(): File? {
+        val dir = homeCacheDir ?: return null
+        val key = homeCacheKey
+        if (key.isBlank()) return null
+        val safe = StringBuilder(key.length)
+        for (c in key) safe.append(if (c.isLetterOrDigit() || c == '.' || c == '_' || c == '-') c else '_')
+        return File(dir, "home-index-$safe.txt")
+    }
+
+    private fun readCachedHomeIndex(): HomeIndexFile? {
+        val file = homeCacheFile() ?: return null
+        if (!file.isFile) return null
+        val text = runCatching { file.readText(Charsets.UTF_8) }.getOrNull() ?: return null
+        return HomeIndexCache.decode(text)
+    }
+
+    /** 轻量扫描当前数据包 recipes.json 抽首页字段（不解析 steps / ingredients 对象），成功则回写缓存。 */
+    private fun scanHomeIndex(): HomeIndexFile? {
+        if (!source.exists(files.recipes)) return null
+        val text = source.open(files.recipes).use { it.readBytes().toString(Charsets.UTF_8) }
+        val scanned = HomeIndexScanner(text).scan()
+        val file = homeCacheFile()
+        if (file != null) {
+            runCatching {
+                file.parentFile?.mkdirs()
+                val tmp = File(file.parentFile, file.name + ".tmp")
+                tmp.writeText(HomeIndexCache.encode(scanned), Charsets.UTF_8)
+                if (file.exists()) file.delete()
+                if (!tmp.renameTo(file)) {
+                    tmp.copyTo(file, overwrite = true)
+                    tmp.delete()
+                }
+            }
+        }
+        return scanned
+    }
+
+    private fun readHomeIndex(): HomeIndexFile? {
+        if (!source.exists(HOME_INDEX_PATH)) return null
+        val index = readJson(HOME_INDEX_PATH, HomeIndexFile.serializer())
+        if (index.recipes.isEmpty()) return null
+        if (index.recipeCount > 0 && index.recipes.size != index.recipeCount) return null
+        return index
+    }
+
+    /**
+     * 首页索引 → 轻量 [Recipe]：只填首页字段（封面 / 时长 / 难度 / 热量 / 分类 / 标签 / 工具 / 简介）。
+     * 首页「空气炸锅」行筛选走 [RecipeFilters.mentionsAirFryer]，它依次检查 tools / ingredients / steps / searchText：
+     * 轻量索引不解析 steps / ingredients，把生成时算好的命中结果记在 `searchText`（首页不展示该字段），
+     * 使 `mentionsAirFryer` 在轻量菜谱上与原全量菜谱完全同结果。
+     */
+    private fun HomeIndexFile.toHomeRecipes(defaultSourceId: String): List<Recipe> {
+            val packSourceId = when {
+                sourceId.isNotBlank() && sourceId != SourceIds.DEFAULT -> sourceId
+                defaultSourceId.isNotBlank() -> defaultSourceId
+                else -> SourceIds.DEFAULT
+            }
+            return recipes.map { r ->
+                Recipe(
+                    id = r.id,
+                    name = r.name,
+                    category = r.category,
+                    categoryName = r.categoryName,
+                    // vc31：逐条来源（外部包多源）；缺省 / 默认来源 → 归一为主来源
+                    sourceId = if (r.sourceId.isNotBlank() && r.sourceId != SourceIds.DEFAULT) r.sourceId else packSourceId,
+                    summary = r.summary,
+                difficulty = r.difficulty,
+                calories = r.calories,
+                estimatedMinutes = r.estimatedMinutes,
+                coverStatus = r.coverStatus,
+                cover = CoverInfo(file = r.coverFile, fullFile = r.fullCoverFile),
+                tools = r.tools,
+                tags = r.tags,
+                searchText = if (r.airFryer) RecipeFilters.AIR_FRYER_KEYWORD else "",
+            )
+        }
     }
 
     private fun <T> readJson(path: String, serializer: KSerializer<T>): T {
@@ -400,6 +626,9 @@ class RecipeRepository(
     companion object {
         const val ALL_CATEGORIES = "all"
         const val DEFAULT_SEARCH_LIMIT = 60
+
+        /** vc30：首页快速索引资产路径（相对数据包根；由 tools/gen_home_index.py 生成）。 */
+        const val HOME_INDEX_PATH = "data/home-index.json"
 
         /** 精确「整词结尾」匹配的最短查询长度（`红烧肉` / `hongshaorou` 都 ≥3；两字查询不做结尾精确）。 */
         const val EXACT_SUFFIX_MIN = 3

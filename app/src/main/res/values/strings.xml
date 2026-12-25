@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">HowToCook TV</string>
-    <string name="main_status_loading">正在加载菜谱…</string>
+    <string name="main_status_loading">正在翻开菜谱…</string>
     <string name="main_status_failed">菜谱加载失败：%1$s</string>
 </resources>

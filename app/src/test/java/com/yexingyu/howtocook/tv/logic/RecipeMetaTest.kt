@@ -9,7 +9,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
-/** 展示文案小工具单测（Hero 元信息、简介首句、相对时间、用时格式）。 */
+/** 展示文案小工具单测（Hero 元信息、简介首句、相对时间）。 */
 class RecipeMetaTest {
 
     private lateinit var repo: RecipeRepository
@@ -90,12 +90,5 @@ class RecipeMetaTest {
         assertEquals("2 小时前", RecipeMeta.relativeTime(now, now - 2 * 3_600_000))
         assertEquals("3 天前", RecipeMeta.relativeTime(now, now - 3 * 86_400_000))
         assertEquals("", RecipeMeta.relativeTime(now, 0))
-    }
-
-    @Test
-    fun durationFormat() {
-        assertEquals("00:00", RecipeMeta.formatDuration(0))
-        assertEquals("01:05", RecipeMeta.formatDuration(65))
-        assertEquals("12:34", RecipeMeta.formatDuration(754))
     }
 }

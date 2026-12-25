@@ -1,4 +1,4 @@
-.gradle/
+﻿.gradle/
 .kotlin/
 **/build/
 local.properties
@@ -13,3 +13,5 @@ build-logs/
 verify/
 seed/
 *.log
+.qa-c-tmp/
+gentv-redesign/

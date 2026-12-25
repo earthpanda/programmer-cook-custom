@@ -290,7 +290,7 @@ object AppUpdatePolicy {
 
     /**
      * 是否判为「线路过慢」：已跑满 6 秒、平均速度 < 120 KB/s，且剩余量 > 512 KB。
-     * 判定基于当前镜像本次尝试的**累计已下字节 / 耗时**（从头重下的尝试各自计时）。
+     * 判定基于当前镜像本次尝试的**累计已下字节 / 耗时**（从头重下的尝试分别记录耗时）。
      */
     fun isTooSlow(elapsedMs: Long, downloadedBytes: Long, totalBytes: Long): Boolean {
         if (elapsedMs < LOW_SPEED_WINDOW_MS) return false

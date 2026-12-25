@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 首页背景小插图 · 蒸汽锅（暖棕线描 #B88F6A，96×96 viewBox；透明度由 ImageView.alpha 控制，不参与焦点 / 点击）。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="75dp"
+    android:height="75dp"
+    android:viewportWidth="96"
+    android:viewportHeight="96">
+    <path
+        android:pathData="M24,46 h48 v18 a16,16 0 0,1 -16,16 H40 a16,16 0 0,1 -16,-16 z"
+        android:fillColor="#00000000"
+        android:strokeColor="#B88F6A"
+        android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M18,46 h60"
+        android:fillColor="#00000000"
+        android:strokeColor="#B88F6A"
+        android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M36,34 c-5,-8 5,-13 0,-21"
+        android:fillColor="#00000000"
+        android:strokeColor="#B88F6A"
+        android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M48,31 c-5,-8 5,-13 0,-21"
+        android:fillColor="#00000000"
+        android:strokeColor="#B88F6A"
+        android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M60,34 c-5,-8 5,-13 0,-21"
+        android:fillColor="#00000000"
+        android:strokeColor="#B88F6A"
+        android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M24,52 H14 v8 h10"
+        android:fillColor="#00000000"
+        android:strokeColor="#B88F6A"
+        android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M72,52 h10 v8 H72"
+        android:fillColor="#00000000"
+        android:strokeColor="#B88F6A"
+        android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

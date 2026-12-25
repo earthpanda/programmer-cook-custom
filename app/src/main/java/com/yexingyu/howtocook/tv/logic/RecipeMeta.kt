@@ -7,7 +7,7 @@ import com.yexingyu.howtocook.tv.data.Recipe
  *
  * 估算标注规则（v0.3.0 WP4.5，全应用统一）：
  * - 时长（`estimatedMinutes`，来自简介抽取，是估算值）：有值 →「约 X 分钟」/「约 H 小时」/「约 H 小时 M 分钟」；
- *   缺失（75/374 道）→ **卡片副信息省略时长只留难度（W4-08）**，Hero / 详情 / 做饭顶栏明示「时长未知」；
+ *   缺失（75/374 道）→ **卡片副信息省略时长只留难度（W4-08）**，Hero / 详情明示「时长未知」；
  * - 卡路里（`calories`，估算值）：有值 →「约 C 大卡（估算）」；0 → 不显示；
  * - 免责声明见 [ESTIMATE_NOTE]（详情页「来源与许可」与设置页「关于与许可」展示）。
  */
@@ -69,13 +69,5 @@ object RecipeMeta {
         val hours = minutes / 60L
         if (hours < 24L) return "$hours 小时前"
         return "${hours / 24L} 天前"
-    }
-
-    /** 用时 mm:ss（做饭完成页）。 */
-    fun formatDuration(totalSeconds: Int): String {
-        val s = totalSeconds.coerceAtLeast(0)
-        val minutes = s / 60
-        val seconds = s % 60
-        return String.format("%02d:%02d", minutes, seconds)
     }
 }

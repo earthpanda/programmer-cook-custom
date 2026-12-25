@@ -100,13 +100,6 @@
             android:theme="@style/Theme.HowToCookTv" />
 
         <activity
-            android:name=".CookActivity"
-            android:exported="false"
-            android:label="@string/app_name"
-            android:screenOrientation="landscape"
-            android:theme="@style/Theme.HowToCookTv" />
-
-        <activity
             android:name=".CollectionActivity"
             android:exported="false"
             android:label="@string/app_name"

@@ -1,6 +1,7 @@
 package com.yexingyu.howtocook.tv.ui
 
 import android.content.Context
+import android.graphics.Rect
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
@@ -14,7 +15,7 @@ import com.yexingyu.howtocook.tv.logic.BatchWindow
 import com.yexingyu.howtocook.tv.logic.GridNavigation
 
 /** 网格卡片副信息（文字 + 可选进度百分比）。 */
-data class CardSubtitle(val text: String, val progressPercent: Int? = null)
+data class CardSubtitle(val text: String)
 
 /**
  * 连续纵向滚动的菜谱网格（4 列，RecyclerView + GridLayoutManager）：
@@ -34,7 +35,16 @@ class ContinuousRecipeGrid(
     private val subtitleProvider: (Recipe, Int) -> CardSubtitle,
     private val onOpen: (Recipe) -> Unit,
     private val onLongPress: ((Recipe) -> Unit)? = null,
+    /**
+     * 网格列数（vc32 G-05）：默认 [COLUMNS] = 3（分类页三列大卡）；收藏 / 最近页传 4（紧凑网格，
+     * 首屏两行「封面 + 菜名 + meta」完整可见、不压提示条）。
+     */
+    columns: Int = COLUMNS,
+    private val coverRadiusDesign: Float = RecipeCardView.COVER_RADIUS_DP,
 ) {
+    /** 本实例的网格列数（方向键整行移动 / 间距列宽 / 批次窗口都按它算）。 */
+    private val columns: Int = columns.coerceAtLeast(1)
+
     var items: List<Recipe> = emptyList()
         private set
 
@@ -94,22 +104,49 @@ class ContinuousRecipeGrid(
     }
 
     init {
-        recyclerView.layoutManager = GridLayoutManager(context, COLUMNS)
+        recyclerView.layoutManager = GridLayoutManager(context, this.columns)
         recyclerView.adapter = adapter
         recyclerView.itemAnimator = null
         recyclerView.isFocusable = false
         recyclerView.isFocusableInTouchMode = false
         recyclerView.overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
-        // 裁剪到网格自身边界：滚动时卡片不会画到上方 chips / 标题上（顶部 4 设计 dp padding 已给焦点放大留空间）
+        // vc26（#3 快速连按 ↓ 重叠修复）：恢复**视口裁剪** —— 旧写法 clipToPadding = false 时 ViewGroup.dispatchDraw
+        // 不做 clipRect（Android 语义：clipChildren 只在「每个子自己 clipToBounds」，不等于整组裁到视口），
+        // 网格里 top < 0 的半行卡片会继续画到上方 filterRow / categoryRow（chips 标签）上 —— 看起来就是「卡片文字压 chips」。
+        // 现在：RecyclerView 自身 clipChildren = true + clipToPadding = true（裁到视口 padding 盒 = 网格区域，底部 8dp 内边距内也不画），
+        // 外层再套 [GridClipLayout]（dispatchDraw 显式 clipRect(0, 0, w, h)，与 Search 的 ResultClipLayout 同一套做法）→ 双重保险。
         recyclerView.clipChildren = true
-        recyclerView.clipToPadding = false
+        recyclerView.clipToPadding = true
+        // vc21（全站取消焦点放大）：不再为 1.04 缩放溢出留 halo —— 左右 padding 0、顶部 0、底部 8 设计 dp；
+        // 列距 / 行距由 GridSpacing 给正常网格间距（列 12 / 行 12 设计 dp），首列左缘 / 末列右缘贴内容边（左右 40 设计 dp 安全边距）
         recyclerView.setPadding(
-            UiScale.dp(4f),
-            UiScale.dp(4f),
-            UiScale.dp(4f),
-            UiScale.dp(10f),
+            0,
+            UiScale.dp(GRID_PAD_TOP_DP),
+            0,
+            UiScale.dp(GRID_PAD_BOTTOM_DP),
         )
+        // 列距 / 行距统一走 ItemDecoration：卡片宽 MATCH_PARENT 吃满列宽（4 列自适应，无列间空洞）
+        recyclerView.addItemDecoration(GridSpacing())
         recyclerView.viewTreeObserver.addOnGlobalFocusChangeListener(globalFocusListener)
+    }
+
+    /**
+     * 网格间距（vc21：取消焦点放大后回到正常网格间距，不再用「对称半列距」为 1.04 溢出做补偿）：
+     * 4 列严格等宽、列间 [COLUMN_GAP]（12 设计 dp）、行间 [ROW_GAP]（12 设计 dp），
+     * 首列左缘 / 末列右缘贴内容边（与上方 chips 行左缘对齐，内容本身左右 40 设计 dp 安全边距）。
+     * 每列左右偏移之和恒为 3/4 gap；把 1/4 gap 按列号递增分到左缘（0 / ¼ / ½ / ¾），
+     * 相邻两列（前列右偏移 + 后列左偏移）= gap，所以列间正好 gap、四列等宽。
+     */
+    private inner class GridSpacing : RecyclerView.ItemDecoration() {
+        override fun getItemOffsets(outRect: Rect, view: View, parent: RecyclerView, state: RecyclerView.State) {
+            val gap = UiScale.dp(COLUMN_GAP)
+            val pos = parent.getChildAdapterPosition(view)
+            val cols = columns
+            val col = if (pos == RecyclerView.NO_POSITION) 0 else pos % cols
+            val left = gap * col / cols
+            val right = gap * (cols - 1 - col) / cols
+            outRect.set(left, 0, right, UiScale.dp(ROW_GAP))
+        }
     }
 
     private fun isInsideGrid(view: View?): Boolean {
@@ -250,7 +287,7 @@ class ContinuousRecipeGrid(
         if (pos !in 0 until total) return false
         return when (keyCode) {
             KeyEvent.KEYCODE_DPAD_DOWN -> {
-                val target = GridNavigation.verticalTarget(pos, total, +1, COLUMNS)
+                val target = GridNavigation.verticalTarget(pos, total, +1, columns)
                 if (target == GridNavigation.NONE) {
                     true // 已到最后一行：原地停住（消费事件，不跳侧栏）
                 } else {
@@ -259,7 +296,7 @@ class ContinuousRecipeGrid(
                 }
             }
             KeyEvent.KEYCODE_DPAD_UP -> {
-                val target = GridNavigation.verticalTarget(pos, total, -1, COLUMNS)
+                val target = GridNavigation.verticalTarget(pos, total, -1, columns)
                 if (target == GridNavigation.NONE) {
                     // 第一行 ↑：交给宿主（分类页聚焦当前选中的筛选 chip）；宿主未处理则原地停住
                     val handler = onUpFromFirstRow
@@ -270,7 +307,7 @@ class ContinuousRecipeGrid(
                 }
             }
             KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                val target = GridNavigation.horizontalTarget(pos, total, +1, COLUMNS)
+                val target = GridNavigation.horizontalTarget(pos, total, +1, columns)
                 if (target == GridNavigation.NONE) {
                     true // 行尾：原地停住（不再跳到右上搜索 chip）
                 } else {
@@ -279,7 +316,7 @@ class ContinuousRecipeGrid(
                 }
             }
             KeyEvent.KEYCODE_DPAD_LEFT -> {
-                val target = GridNavigation.horizontalTarget(pos, total, -1, COLUMNS)
+                val target = GridNavigation.horizontalTarget(pos, total, -1, columns)
                 if (target == GridNavigation.NONE) {
                     // 行首 ←：宿主可选消费；缺省返回 false 让系统把焦点交给左侧栏
                     val handler = onLeftEdge
@@ -301,7 +338,7 @@ class ContinuousRecipeGrid(
 
     /** 焦点进入已加载的最后一行时追加下一批（同步追加，保证焦点还能继续 ↓ 到新行）。 */
     private fun loadMoreIfNeeded(focusedIndex: Int) {
-        if (!window.shouldLoadMore(focusedIndex, COLUMNS, PREFETCH_ROWS)) return
+        if (!window.shouldLoadMore(focusedIndex, columns, PREFETCH_ROWS)) return
         appendWindow(window.next())
     }
 
@@ -342,15 +379,15 @@ class ContinuousRecipeGrid(
             val card = RecipeCardView(
                 parent.context,
                 cardWidthDesign = CARD_WIDTH,
-                nameDesignSp = 12.5f,
-                subDesignSp = 9f,
+                nameDesignSp = NAME_SP,
+                subDesignSp = SUBTITLE_SP,
+                coverRadiusDesign = coverRadiusDesign,
             )
+            // 卡片宽跟随列宽（MATCH_PARENT）；间距由 GridSpacing 给出 → 3 列等宽铺满、无列间空洞
             card.layoutParams = RecyclerView.LayoutParams(
-                UiScale.dp(CARD_WIDTH),
+                ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
-            ).apply {
-                bottomMargin = UiScale.dp(ROW_GAP)
-            }
+            )
             return Holder(card)
         }
 
@@ -358,7 +395,7 @@ class ContinuousRecipeGrid(
             val recipe = items.getOrNull(position) ?: return
             palettesProvider()?.let { palettes ->
                 val subtitle = subtitleProvider(recipe, position)
-                holder.card.bind(recipe, palettes, subtitle.text, subtitle.progressPercent)
+                holder.card.bind(recipe, palettes, subtitle.text)
             }
             holder.card.tag = recipe.uid
             holder.card.setOnClickListener { onOpen(recipe) }
@@ -373,7 +410,7 @@ class ContinuousRecipeGrid(
                 holder.card.setOnLongClickListener(null)
             }
             // 第一行卡片的 ↑ 兜底指向筛选 chip（按键拦截之外的保险）
-            holder.card.nextFocusUpId = if (position < COLUMNS) {
+            holder.card.nextFocusUpId = if (position < columns) {
                 upFocusTargetId?.invoke() ?: View.NO_ID
             } else {
                 View.NO_ID
@@ -392,7 +429,12 @@ class ContinuousRecipeGrid(
     }
 
     companion object {
-        const val COLUMNS = BatchWindow.COLUMNS
+        /**
+         * 网格列数（vc28「宋韵食帖」A 方案）：分类页左侧 10 磁贴（136 设计 dp）+ 右侧内容列 → 网格 **3 列**
+         * （收藏 / 最近页也是 3 列，与分类页同款大卡：卡宽 ≈ 236 设计 dp → 16:9 封面 ≈ 133 设计 dp）。
+         * 不再引用 `BatchWindow.COLUMNS`（=4，那是 v0.5.1 四列网格的批次口径）：批量窗口 / 方向键计算都显式传本常量。
+         */
+        const val COLUMNS = 3
 
         /** 每批 24 项 = 6 行 × 4 列（首屏 24 项，之后每次 +24）。 */
         const val BATCH_SIZE = BatchWindow.DEFAULT_BATCH
@@ -400,12 +442,66 @@ class ContinuousRecipeGrid(
         /** 焦点进入已加载的最后 [PREFETCH_ROWS] 行即预取下一批。 */
         const val PREFETCH_ROWS = 1
 
-        const val CARD_WIDTH = 170f
+        /**
+         * 列宽参考值（设计 dp）：vc28 三列大卡 —— 分类页右列 732 设计 dp（(732 − 2×12) / 3 ≈ 236）；收藏 / 最近页
+         * 880 设计 dp 宽 3 列 ≈ 285。卡片实际宽跟随列宽（MATCH_PARENT），此值只作未测量时的封面高兜底。
+         */
+        const val CARD_WIDTH = 236f
 
-        /** 行间距（设计 dp）：比 2b 略大，给焦点放大 1.05 留空间。 */
-        const val ROW_GAP = 8f
+        /** 卡片 meta 字号（vc28 辅助信息档 10 设计 sp = 20px，黑体 400）。 */
+        const val SUBTITLE_SP = 10f
+
+        /** 卡片菜名字号（vc28 卡名档 15 设计 sp = 30px，宋体 600）；与 meta 10 拉开层级。 */
+        const val NAME_SP = 15f
+
+        /** 行间距（设计 dp）：正常网格行距 12（vc21 取消焦点放大后不再为缩放溢出留余量）。 */
+        const val ROW_GAP = 12f
+
+        /** 列间距（设计 dp）：正常网格列距 12（8–16 区间），4 列等宽、首末列贴内容边（vc21 起不再是对称半列距）。 */
+        const val COLUMN_GAP = 12f
+
+        /** 网格顶部内边距（设计 dp）：0（vc21 取消放大后不再需要为首行溢出留 4）。 */
+        const val GRID_PAD_TOP_DP = 0f
+
+        /** 网格底部内边距（设计 dp）：8（末行与「▼ 到底继续加载」/ 底部提示条之间留白）。 */
+        const val GRID_PAD_BOTTOM_DP = 8f
 
         /** 焦点重试次数（覆盖首次布局 / 深层 scrollToPosition 尚未完成的情况）。 */
         private const val FOCUS_RETRIES = 8
+    }
+}
+
+/**
+ * vc26（#3 快速连按 ↓ 重叠修复）：网格视口裁剪容器（分类 / 收藏 / 最近共用；对应搜索页的 `ResultClipLayout`）。
+ *
+ * 为什么不能只靠 `clipChildren = true` / `clipToPadding = true`：本机（Android 11 / HWUI）实测与源码审计都表明
+ * `ViewGroup.dispatchDraw` 在 `clipToPadding = false` 时不做视口 `clipRect`，快速连按 ↓ 时 `GridLayoutManager`
+ * 里 top < 0 的半行卡片会画到网格外（压到上方 chips 行 / 下面的空态）；而 `clipToPadding = true` 时裁的是
+ * padding 盒、且会随版本 / 硬件加速路径有差异。这里在 `dispatchDraw` **显式** `canvas.clipRect(0, 0, width, height)`
+ * 把整个网格（含 RecyclerView 的子 View 越界部分）裁在自己的视口里 —— 网格永远不可能画到 chips / 顶栏 / 提示条上。
+ * 只裁绘制，不拦触摸 / 焦点事件（`clipChildren`/`clipToPadding` 只影响绘制，焦点搜索照样可达）。
+ */
+class GridClipLayout @JvmOverloads constructor(
+    context: Context,
+    attrs: android.util.AttributeSet? = null,
+) : android.widget.FrameLayout(context, attrs) {
+
+    init {
+        // 自身被子 View 撑满整块网格区域；左右 40 设计 dp 安全边距由外层 content / main 的 padding 给
+        clipChildren = true
+        clipToPadding = true
+    }
+
+    override fun dispatchDraw(canvas: android.graphics.Canvas) {
+        val w = width
+        val h = height
+        if (w <= 0 || h <= 0) {
+            super.dispatchDraw(canvas)
+            return
+        }
+        val save = canvas.save()
+        canvas.clipRect(0, 0, w, h)
+        super.dispatchDraw(canvas)
+        canvas.restoreToCount(save)
     }
 }

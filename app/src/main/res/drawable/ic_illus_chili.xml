@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 首页背景小插图 · 辣椒（暖棕线描 #B88F6A，96×96 viewBox；透明度由 ImageView.alpha 控制，不参与焦点 / 点击）。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="23dp"
+    android:height="23dp"
+    android:viewportWidth="96"
+    android:viewportHeight="96">
+    <path
+        android:pathData="M66,26 c10,16 8,40 -12,54 -8,6 -17,9 -27,9 4,-12 9,-21 9,-33 0,-15 9,-26 24,-29 3,-1 4,-2 6,-1 z"
+        android:fillColor="#00000000"
+        android:strokeColor="#B88F6A"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M66,26 c2,-8 8,-12 14,-12 2,0 4,1 5,3"
+        android:fillColor="#00000000"
+        android:strokeColor="#B88F6A"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

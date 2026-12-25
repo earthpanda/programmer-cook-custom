@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 首页背景小插图 · 蒜头（暖棕线描 #B88F6A，96×96 viewBox；透明度由 ImageView.alpha 控制，不参与焦点 / 点击）。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="25dp"
+    android:height="25dp"
+    android:viewportWidth="96"
+    android:viewportHeight="96">
+    <path
+        android:pathData="M48,22 c-6,6 -9,13 -14,19 -11,11 -14,24 -8,34 5,8 14,11 22,11 s17,-3 22,-11 c6,-10 3,-23 -8,-34 -5,-6 -8,-13 -14,-19 z"
+        android:fillColor="#00000000"
+        android:strokeColor="#B88F6A"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M48,22 v62"
+        android:fillColor="#00000000"
+        android:strokeColor="#B88F6A"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M40,32 c-7,11 -9,25 -3,37"
+        android:fillColor="#00000000"
+        android:strokeColor="#B88F6A"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M56,32 c7,11 9,25 3,37"
+        android:fillColor="#00000000"
+        android:strokeColor="#B88F6A"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M43,16 c2,4 5,6 5,6 s3,-2 5,-6"
+        android:fillColor="#00000000"
+        android:strokeColor="#B88F6A"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

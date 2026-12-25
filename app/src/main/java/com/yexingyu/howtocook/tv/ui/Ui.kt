@@ -60,17 +60,21 @@ fun View.setDesignPadding(left: Float, top: Float, right: Float, bottom: Float) 
     setPadding(UiScale.dp(left), UiScale.dp(top), UiScale.dp(right), UiScale.dp(bottom))
 }
 
-/** 可聚焦控件通用焦点动效：放大 + 轻抬升（描边由 selector 背景或 FocusableCardView 绘制）。 */
-fun View.installFocusScale(focusedScale: Float = 1.06f, onChanged: ((Boolean) -> Unit)? = null) {
+/**
+ * 可聚焦控件通用焦点反馈（vc21 全站取消焦点放大；vc26b 也不再抬 z 序）：
+ * **不做任何 scale 动画 / 变化**（scale 恒为 1.0）、**不设 translationZ / elevation（固定 0）**；
+ * 焦点反馈只保留 3px 暖橙环（由 selector 背景或 FocusableCardView 绘制）+ 焦点回调 [onChanged]。
+ * `focusedScale` 参数已废弃，仅为调用方（Widgets / TopNavBar / 各 Activity）源码兼容保留，传任何值都会被忽略。
+ */
+@Suppress("UNUSED_PARAMETER")
+fun View.installFocusScale(focusedScale: Float = 1.0f, onChanged: ((Boolean) -> Unit)? = null) {
     isFocusable = true
     isFocusableInTouchMode = false
+    scaleX = 1f
+    scaleY = 1f
     onFocusChangeListener = View.OnFocusChangeListener { v, hasFocus ->
-        v.animate()
-            .scaleX(if (hasFocus) focusedScale else 1f)
-            .scaleY(if (hasFocus) focusedScale else 1f)
-            .setDuration(if (hasFocus) 110L else 80L)
-            .start()
-        v.translationZ = if (hasFocus) 1f else 0f
+        v.scaleX = 1f
+        v.scaleY = 1f
         onChanged?.invoke(hasFocus)
     }
 }

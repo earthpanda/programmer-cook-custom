@@ -1,6 +1,7 @@
 package com.yexingyu.howtocook.tv.data
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.json.Json
 
 /**
@@ -27,6 +28,47 @@ data class RecipesFile(
     val source: RecipeSource? = null,
     val categories: List<CategoryInfo> = emptyList(),
     val recipes: List<Recipe> = emptyList(),
+)
+
+/**
+ * vc30：首页快速索引（`data/home-index.json`，随包生成，~235KB，由 `tools/gen_home_index.py` 从 recipes.json 抽取）。
+ *
+ * 首页首屏只需要菜名 / 分类 / 简介 / 时长 / 难度 / 热量 / 封面路径 / 标签 / 工具 / 空气炸锅命中；
+ * 完整 recipes.json 3MB 里 60%+ 是 steps / ingredients / calculation，首屏不需要：
+ * 冷启动先解析本索引（~50ms）渲染首屏，全量数据由 `RecipeRepository.preload()` 在首帧后后台补齐。
+ * 单测 `HomeIndexTest` 逐条校验索引与 recipes.json 一致（改数据后重新运行生成脚本即可）。
+ */
+@Serializable
+data class HomeIndexFile(
+    val schemaVersion: Int = 1,
+    val sourceId: String = SourceIds.DEFAULT,
+    val recipeCount: Int = 0,
+    val recipes: List<HomeRecipeIndex> = emptyList(),
+)
+
+/** 首页快速索引里的一条菜谱（短键名压缩体积；字段语义同 [Recipe] 同名属性）。 */
+@Serializable
+data class HomeRecipeIndex(
+    @SerialName("i") val id: String = "",
+    @SerialName("n") val name: String = "",
+    @SerialName("c") val category: String = "",
+    @SerialName("cn") val categoryName: String = "",
+    @SerialName("s") val summary: String = "",
+    @SerialName("d") val difficulty: Int = 0,
+    @SerialName("k") val calories: Int = 0,
+    @SerialName("m") val estimatedMinutes: Int? = null,
+    @SerialName("cs") val coverStatus: String = "",
+    @SerialName("cf") val coverFile: String? = null,
+    @SerialName("ff") val fullCoverFile: String? = null,
+    @SerialName("t") val tags: List<String> = emptyList(),
+    @SerialName("tl") val tools: List<String> = emptyList(),
+    /** 是否命中「空气炸锅」场景筛选（口径同 `RecipeFilters.mentionsAirFryer`）。 */
+    @SerialName("af") val airFryer: Boolean = false,
+    /**
+     * vc31：逐条来源 id（外部数据包扫描结果保留多源 `sourceId`；随包 home-index.json 无此字段 → 空，
+     * 由 [RecipeRepository] 统一归一为主来源 = packSourceId）。
+     */
+    @SerialName("sid") val sourceId: String = "",
 )
 
 @Serializable

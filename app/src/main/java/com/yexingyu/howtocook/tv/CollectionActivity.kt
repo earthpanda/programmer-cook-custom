@@ -3,10 +3,13 @@ package com.yexingyu.howtocook.tv
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.text.TextUtils
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.lifecycle.lifecycleScope
@@ -17,9 +20,17 @@ import com.yexingyu.howtocook.tv.logic.RecipeFilters
 import com.yexingyu.howtocook.tv.logic.RecipeMeta
 import com.yexingyu.howtocook.tv.ui.CardSubtitle
 import com.yexingyu.howtocook.tv.ui.ContinuousRecipeGrid
+import com.yexingyu.howtocook.tv.ui.Fonts
+import com.yexingyu.howtocook.tv.ui.GridClipLayout
+import com.yexingyu.howtocook.tv.ui.HintBarSpec
 import com.yexingyu.howtocook.tv.ui.HintBarView
+import com.yexingyu.howtocook.tv.ui.HomeContent
+import com.yexingyu.howtocook.tv.ui.TextMetrics
+import com.yexingyu.howtocook.tv.ui.TopNavBar
+import com.yexingyu.howtocook.tv.ui.TopNavTab
 import com.yexingyu.howtocook.tv.ui.TvActivity
 import com.yexingyu.howtocook.tv.ui.TvConfirmDialog
+import com.yexingyu.howtocook.tv.ui.TvSurfaces
 import com.yexingyu.howtocook.tv.ui.Widgets
 import com.yexingyu.howtocook.tv.ui.color
 import com.yexingyu.howtocook.tv.ui.frameParams
@@ -29,35 +40,61 @@ import com.yexingyu.howtocook.tv.ui.textView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Calendar
 
 /**
- * 收藏页 / 最近观看页（同一页面两种模式）：
- * 4 列连续纵向滚动网格（与分类页一致的「一直往下出新品」交互，无整页切换、无页码）；
- * 卡片长按 OK 切换收藏；顶部「清空」需确认；空态给出引导入口；
- * 从详情返回时按 uid 恢复焦点。最近观看卡显示做饭进度（步骤 x / y · 百分比）与相对时间。
+ * 收藏页 / 最近观看页（同一页面两种模式；vc28「宋韵食帖」A 方案）：
+ * - **全站顶栏导航**（[TopNavBar]）：收藏页高亮「收藏」tab、最近页高亮「最近」tab；内容从 `CONTENT_TOP_DP` 起、
+ *   左右 `SIDE_INSET_DP`（40 设计 dp）；tab 只有 OK / 点击才切页（焦点移动只显焦点态）；
+ * - **栏头**（[CollectionHeader]）：「已收藏 · N 道」/「最近观看 · N 道」（vc32 G-14：量词统一「道」）= 朱砂序号「壹」
+ *   （宋体 700）+ 宋体 600 18 设计 sp 标题 + 细双线（WA 的 [TvSurfaces.doubleRuleH]）+ 右侧纯文本提示「按 MENU 键清空」
+ *   （有数据才显示，不可聚焦/不可点击，空态隐藏）；不再放返回胶囊与清空按钮；
+ * - **MENU 键清空**（vc44 UI-010）：Activity 级 `dispatchKeyEvent` 监听 `KEYCODE_MENU`（仅 `ACTION_DOWN`、忽略 repeat、
+ *   确认框已开不叠加），仅列表非空时弹出 `confirmClear()`；空态无动作；
+ * - **4 列**连续纵向滚动网格（vc32 G-05 紧凑化：首屏两行「封面 + 菜名 + meta」完整可见，不压提示条；
+ *   16:9 封面 3 设计 dp 圆角 + 1px rule_card + 轻阴影 + 下方无卡底直排宋体 600 卡名 15 设计 sp / 黑体 meta 10 设计 sp）；
+ * - **空态** = 48 设计 dp 印章（`seal_shi`）+ 系统无衬线副文案（vc32 G-07：t_2 / 13 设计 sp）+ 墨底主按钮「回推荐」，
+ *   整块在栏头下方区域垂直居中（空态时网格容器收起）；
+ * - 焦点与刷新：从详情返回按 uid 恢复焦点与滚动位置；被取消收藏的那张消失后落到它原来的位置，不跳回第 0 项；
+ *   **内容没变就不重新 submit**（uid + 副信息签名一致）→ 保留旧内容 / 滚动位置，不重绑定、不闪骨架；
+ * - 底部提示条随焦点区域切换（顶栏导航统一 [HintBarSpec] / 清空 / 空态按钮 / 菜品网格），每轮按真实焦点区计算；
+ * - 最近观看卡显示相对时间（0.5.0 起不再有做饭进度）。
  */
 class CollectionActivity : TvActivity() {
 
     private lateinit var root: FrameLayout
     private lateinit var loadingView: TextView
     private lateinit var titleView: TextView
-    private lateinit var countView: TextView
-    private lateinit var clearBtn: TextView
+    private lateinit var clearHintView: TextView
+    private lateinit var gridHost: FrameLayout
     private lateinit var gridRecycler: RecyclerView
     private lateinit var emptyContainer: LinearLayout
+    private lateinit var emptySeal: ImageView
     private lateinit var emptyTitle: TextView
     private lateinit var emptySub: TextView
     private lateinit var emptyAction: TextView
     private lateinit var grid: ContinuousRecipeGrid
     private lateinit var hintBar: HintBarView
 
+    /** 全站公共顶栏导航（WA 的 TopNavBar）：收藏页 / 最近页各自的当前 tab。 */
+    private var topNav: TopNavBar? = null
+
     private var palettes: PlaceholderPaletteMap? = null
     private var loaded = false
     private var mode = MODE_FAVORITES
     private var subtitleMap: Map<String, CardSubtitle> = emptyMap()
 
+    /** 已经提交给网格的条目签名（uid + 副信息）：一致就不再 submit（保留旧内容 / 滚动位置，不闪）。 */
+    private var submittedKeys: List<String> = emptyList()
+
+    /** 当前焦点区域（底部提示条文案随它切换，见 [CollectionHints]）。 */
+    private var hintZone: Int = CollectionHints.ZONE_GRID
+
     /** 进程重建后要恢复焦点的卡片 uid。 */
     private var restoreUid: String? = null
+
+    /** 当前打开的清空确认弹窗（防止重复按 MENU 叠加弹出）。 */
+    private var clearDialog: TvConfirmDialog? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -65,19 +102,28 @@ class CollectionActivity : TvActivity() {
         restoreUid = savedInstanceState?.getString(KEY_FOCUS_UID)
         root = newRoot()
         setContentView(root)
-        loadingView = textView(getString(R.string.main_status_loading), 14f, color(R.color.on_surface_variant))
-        root.addView(loadingView, frameParams(Gravity.CENTER))
+        // P0-2（vc18）：加载文字居中完整显示（旧写法把 Gravity.CENTER=17 当成 width 传给 frameParams → 竖排被裁）
+        loadingView = textView(getString(R.string.main_status_loading), 14f, color(R.color.t_3)).apply {
+            gravity = Gravity.CENTER
+            setDesignPadding(TvActivity.SAFE_SIDE_DP, 0f, TvActivity.SAFE_SIDE_DP, 0f)
+        }
+        root.addView(loadingView, frameParams(gravity = Gravity.CENTER))
         loadData()
     }
 
     override fun onResume() {
         super.onResume()
         if (!loaded) return
-        // 重新提交数据（收藏 / 最近可能变了）后按 uid 恢复焦点；
-        // 注意 submit 会让 RecyclerView 重新绑定，必须无条件在下一轮按 uid 恢复（不能只看 currentFocus）。
+        refreshClock()
+        // 收藏 / 最近可能在详情页里变了：只有内容真的变了才重新提交（内容没变 → 保留旧内容与滚动位置，不闪骨架）
+        val focusedUidBefore = if (::grid.isInitialized) grid.focusedUid else null
+        val indexBefore = if (::grid.isInitialized) grid.items.indexOfFirst { it.uid == focusedUidBefore } else -1
+        val focusWasLost = currentFocus == null
         refresh(restoreFocus = true)
-        root.post {
-            if (grid.items.isNotEmpty() || currentFocus == null) restoreFocusOrEmpty()
+        // 焦点丢了，或焦点那张卡已被取消收藏（uid 不在列表里）→ 下一轮恢复焦点（被移除时落到原位置）
+        val uidGone = focusedUidBefore != null && grid.items.none { it.uid == focusedUidBefore }
+        if (focusWasLost || uidGone) {
+            root.post { restoreFocusOrEmpty(indexBefore) }
         }
     }
 
@@ -85,6 +131,23 @@ class CollectionActivity : TvActivity() {
         super.onSaveInstanceState(outState)
         val uid = if (::grid.isInitialized) grid.focusedUid else restoreUid
         if (uid != null) outState.putString(KEY_FOCUS_UID, uid)
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (CollectionMenuClear.shouldTrigger(
+                keyCode = event.keyCode,
+                action = event.action,
+                repeatCount = event.repeatCount,
+                loaded = loaded,
+                hasItems = !isListEmpty(),
+                dialogShowing = clearDialog?.isShowing == true,
+            )
+        ) {
+            TopNavBar.onKeyDown(event)
+            confirmClear()
+            return true
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     private fun loadData() {
@@ -108,58 +171,222 @@ class CollectionActivity : TvActivity() {
         }
     }
 
+    private val isFavorites: Boolean get() = mode == MODE_FAVORITES
+
+    /** 本页对应的顶栏 tab：收藏页 = 收藏，最近页 = 最近。 */
+    private val navTab: TopNavTab get() = if (isFavorites) TopNavTab.FAVORITES else TopNavTab.RECENT
+
+    /** 内容区顶部起点（设计 dp）：已挂公共顶栏 → `CONTENT_TOP_DP`；顶栏缺失时退回顶部安全区。 */
+    private fun contentTopInsetDp(): Float =
+        if (topNav != null) TopNavBar.CONTENT_TOP_DP else TvActivity.SAFE_TOP_DP
+
+    private fun refreshClock() {
+        val now = Calendar.getInstance()
+        topNav?.setClock(HomeContent.clockLine(now.get(Calendar.HOUR_OF_DAY), now.get(Calendar.MINUTE)))
+    }
+
+    /**
+     * 顶栏 tab 停留（[TopNavBar] 去抖后回调，需最近有真实用户方向键）/ 点击 / OK 选中：
+     * 收藏 ↔ 最近在本页原地换模式，其余进对应页面；切页防堆栈（vc22）走 [TopNavBar.switchTab]；
+     * 回首页带 [MainActivity.EXTRA_FOCUS_NAV_TAB] → 焦点停在「推荐」tab。
+     */
+    private fun onNavTabSelected(tab: TopNavTab) {
+        when (tab) {
+            TopNavTab.RECOMMEND -> goHome(focusNavTab = true)
+            TopNavTab.CATALOG -> TopNavBar.switchTab(this, CatalogActivity.intent(this, null))
+            TopNavTab.FAVORITES -> if (!isFavorites) switchMode(MODE_FAVORITES)
+            TopNavTab.RECENT -> if (isFavorites) switchMode(MODE_RECENT)
+            TopNavTab.SEARCH -> TopNavBar.switchTab(this, SearchActivity.intent(this, query = null))
+        }
+    }
+
+    /**
+     * 回首页（推荐）：走 [TopNavBar.switchTab]（CLEAR_TOP | SINGLE_TOP + finish 本页 → 栈里只剩 MainActivity）。
+     * [focusNavTab] = true（顶栏切过来）→ 带 [MainActivity.EXTRA_FOCUS_NAV_TAB]，首页把焦点停在顶栏「推荐」tab；
+     * 空态「去逛逛」走 [focusNavTab] = false，按首页默认焦点落在主操作「看做法」。
+     */
+    private fun goHome(focusNavTab: Boolean) {
+        val target = Intent(this, MainActivity::class.java)
+        if (focusNavTab) target.putExtra(MainActivity.EXTRA_FOCUS_NAV_TAB, true)
+        TopNavBar.switchTab(this, target)
+    }
+
+    /**
+     * 收藏 ↔ 最近（顶栏 dwell / 点击 / OK 选中）：同一页原地换模式、不叠栈 ——
+     * `CLEAR_TOP | SINGLE_TOP` 复用本实例（栈里已有本页实例则清掉其上的页面并把新 intent 交给它），
+     * 由 [onNewIntent] 原地换模式（不新开 Activity、不丢返回栈：BACK 仍直接回 MainActivity）。
+     */
+    private fun switchMode(newMode: String) {
+        if (newMode == mode) return
+        startActivity(
+            intent(this, newMode).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        )
+    }
+
+    /** 收藏 ↔ 最近 换模式落到已存在的本实例上（CLEAR_TOP | SINGLE_TOP）：[mode] 变了就原地重建内容。 */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val newMode = intent.getStringExtra(EXTRA_MODE) ?: MODE_FAVORITES
+        if (newMode == mode) return
+        mode = newMode
+        if (!loaded) return
+        // 清掉落单签名强制重新提交；顶栏当前 tab 随 mode 变（收藏 / 最近），焦点留在新的当前 tab
+        submittedKeys = emptyList()
+        buildContent()
+        refresh(restoreFocus = false)
+        focusInitial()
+    }
+
     private fun buildContent() {
         root.removeAllViews()
-        val main = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setDesignPadding(TvActivity.SAFE_SIDE_DP, TvActivity.SAFE_TOP_DP, TvActivity.SAFE_SIDE_DP, 0f)
-            clipChildren = false
-        }
-        root.addView(main, frameParams(height = ViewGroup.LayoutParams.MATCH_PARENT, bottom = TvActivity.CONTENT_BOTTOM_MARGIN_DP))
 
-        val head = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val back = Widgets.ghostPill(this, "‹ 返回", 9.5f)
-        back.setOnClickListener { finish() }
-        head.addView(back, linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, height = dp(22f)))
-        titleView = textView(if (isFavorites) "我的收藏" else "最近观看", 20f, color(R.color.on_surface), bold = true)
-        head.addView(titleView, linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, left = 12f))
-        countView = textView("", 10f, color(R.color.on_surface))
-        head.addView(countView, linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, left = 8f))
-        head.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-        clearBtn = Widgets.ghostPill(this, "清空", 10f)
-        clearBtn.setOnClickListener { confirmClear() }
-        head.addView(clearBtn, linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, height = dp(22f)))
-        main.addView(head, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(26f)))
-
-        // 4 列连续纵向滚动网格（撑满剩余高度）
-        gridRecycler = RecyclerView(this)
-        main.addView(
-            gridRecycler,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply {
-                topMargin = dp(10f)
+        // 全站顶栏导航：当前 tab = 收藏 / 最近（深褐实底 + 奶白字）；tab 只有 OK / 点击才切页
+        val nav = attachTopNav(
+            currentTab = navTab,
+            onSelect = { tab -> onNavTabSelected(tab) },
+            onSettings = { startActivity(Intent(this, SettingsActivity::class.java)) },
+            onTabFocused = { tab ->
+                if (tab != null) {
+                    updateHintBar(CollectionHints.effectiveZone(CollectionHints.ZONE_NAV, isListEmpty()))
+                }
             },
         )
+        topNav = nav
+        // vc32（G-05/G-10）：提示区域初始就绑定真实布局 —— 顶栏在 → NAV 文案（默认焦点落当前 tab），
+        // 不再先写死 ZONE_GRID（旧写法在顶栏获焦前会错显「OK 查看详情」卡片键位）
+        hintZone = CollectionHints.initialZone(hasNav = nav != null, listEmpty = false)
+        nav?.tabViews()?.forEach { tab ->
+            tab.setOnKeyListener { _, keyCode, event -> onNavKey(keyCode, event) }
+        }
+        nav?.settingsView()?.let { gear ->
+            gear.setOnKeyListener { _, keyCode, event -> onNavKey(keyCode, event) }
+        }
+        refreshClock()
 
+        // vc26（#3 快速连按 ↓ 重叠修复）：恢复页面级裁剪（vc21 取消放大后焦点环都画在自身 bounds 内，不再需要放行溢出）
+        // —— 标题行 / 网格不许画到内容 padding 盒之外（顶栏 52dp / 提示条 / 页面 40 设计 dp 边距）
+        val main = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = true
+            clipToPadding = true
+            setDesignPadding(TopNavBar.SIDE_INSET_DP, 0f, TopNavBar.SIDE_INSET_DP, 0f)
+        }
+        root.addView(
+            main,
+            frameParams(
+                height = ViewGroup.LayoutParams.MATCH_PARENT,
+                top = contentTopInsetDp(),
+                bottom = TvActivity.CONTENT_BOTTOM_MARGIN_DP,
+            ),
+        )
+
+        // 栏头（vc28 宋韵食帖 / vc32 G-14 / vc44 UI-010）：「已收藏 · N 道」/「最近观看 · N 道」= 朱砂序号「壹」（宋体 700）
+        // + 宋体 600 18 设计 sp 标题 + 细双线（1px rule_strong + 2 设计 dp gap + 1px rule_soft，
+        // WA 的 [TvSurfaces.doubleRuleH]）；右侧纯提示文本「按 MENU 键清空」（不可聚焦/不可点击，空态隐藏）
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = true
+        }
+        val headRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            clipChildren = true
+        }
+        // vc32（G-14）：去掉孤立深褐竖杠 —— 改朱砂序号「壹」+ 纯宋体标题 + 细双线
+        val headOrdinal = textView(CollectionHeader.ORDINAL, HEAD_ORDINAL_SP, color(R.color.cinnabar))
+        headOrdinal.typeface = Fonts.serifBold(this)
+        TextMetrics.applySafeTitle(headOrdinal)
+        headRow.addView(headOrdinal, linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT))
+        titleView = textView("", TITLE_SP, color(R.color.t_1))
+        titleView.typeface = Fonts.serifSemiBold(this)
+        titleView.gravity = Gravity.START or Gravity.CENTER_VERTICAL
+        TextMetrics.applySafeTitle(titleView)
+        headRow.addView(
+            titleView,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = dp(8f)
+            },
+        )
+        clearHintView = textView(
+            CollectionMenuClear.HINT_TEXT,
+            CollectionMenuClear.HINT_SP,
+            color(R.color.t_3),
+        ).apply {
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            isFocusable = false
+            isFocusableInTouchMode = false
+            isClickable = false
+            background = null
+            visibility = View.GONE
+        }
+        headRow.addView(
+            clearHintView,
+            linearParams(
+                width = ViewGroup.LayoutParams.WRAP_CONTENT,
+                left = 12f,
+            ),
+        )
+        head.addView(headRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        // 细双线（WA 的 TvSurfaces.doubleRuleH：1px rule_strong + 2 设计 dp gap + 1px rule_soft）
+        val headRule = View(this).apply { background = TvSurfaces.doubleRuleH(this@CollectionActivity) }
+        head.addView(
+            headRule,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(HEAD_RULE_HEIGHT_DP)).apply {
+                topMargin = dp(HEAD_RULE_TOP_DP)
+            },
+        )
+        main.addView(head, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        // 3 列连续纵向滚动网格（撑满剩余高度；vc28：三列大卡，见 ContinuousRecipeGrid.COLUMNS）
+        // vc26（#3 快速连按 ↓ 重叠修复）：套 [GridClipLayout]（dispatchDraw 显式 clipRect）—— 滚动时 top<0 的半行卡片
+        // 绝不画到栏头 / 顶栏 / 提示条上（旧写法直接挂 main、clipChildren=false，网格完全不裁）
+        gridHost = GridClipLayout(this)
+        main.addView(
+            gridHost,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply {
+                topMargin = dp(GRID_TOP_GAP_DP)
+            },
+        )
+        gridRecycler = RecyclerView(this)
+        gridHost.addView(
+            gridRecycler,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
+        )
+
+        // 空态（vc28）：48 设计 dp 印章 + 系统无衬线副文案（vc32 G-07：13 设计 sp、t_2，不再用 ZCOOL）+ 墨底主按钮「回推荐」
         emptyContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             visibility = View.GONE
             clipChildren = false
         }
-        emptyTitle = textView("", 18f, color(R.color.on_surface), bold = true).apply { gravity = Gravity.CENTER }
-        emptySub = textView("", 11f, color(R.color.on_surface_variant)).apply {
-            gravity = Gravity.CENTER
-            setLineSpacing(0f, 1.3f)
+        emptySeal = ImageView(this).apply {
+            setImageResource(R.drawable.seal_shi)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            // vc29：印章四周留 2 设计 dp 内边距（印章 PNG 自身 128 方图有 ~2 设计 dp 边）→ 可见留白 ≥ 4 设计 dp，印面完整不贴边
+            setDesignPadding(EMPTY_SEAL_INSET_DP, EMPTY_SEAL_INSET_DP, EMPTY_SEAL_INSET_DP, EMPTY_SEAL_INSET_DP)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
-        emptyAction = Widgets.primaryPill(this, "", 12f)
-        emptyContainer.addView(emptyTitle, linearParams())
+        emptyContainer.addView(emptySeal, linearParams(width = dp(EMPTY_SEAL_DP), height = dp(EMPTY_SEAL_DP)))
+        emptyTitle = textView("", EMPTY_TITLE_SP, color(R.color.t_1)).apply {
+            typeface = Fonts.serifSemiBold(this@CollectionActivity)
+            gravity = Gravity.CENTER
+            TextMetrics.applySafeTitle(this)
+        }
+        emptyContainer.addView(emptyTitle, linearParams(top = 8f))
+        // vc32（G-07）：空态副文案改系统无衬线（t_2，13 设计 sp）—— ZCOOL 的「菜」字形与「蒂」易混
+        emptySub = textView("", EMPTY_SUB_SP, color(R.color.t_2)).apply {
+            gravity = Gravity.CENTER
+            setLineSpacing(0f, 1.35f)
+        }
         emptyContainer.addView(emptySub, linearParams(top = 6f))
+        emptyAction = Widgets.primaryPill(this, EMPTY_ACTION_LABEL, 12.5f)
         emptyContainer.addView(
             emptyAction,
-            linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, height = dp(27f), top = 12f),
+            linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, height = dp(EMPTY_ACTION_HEIGHT_DP), top = 14f),
         )
         main.addView(emptyContainer, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
@@ -170,39 +397,87 @@ class CollectionActivity : TvActivity() {
             subtitleProvider = { recipe, _ -> subtitleMap[recipe.uid] ?: CardSubtitle("") },
             onOpen = { recipe -> startActivity(DetailActivity.intent(this, recipe.id)) },
             onLongPress = { recipe -> onCardLongPress(recipe) },
+            // vc32（G-05）：收藏 / 最近用 4 列紧凑网格（v0.5.1 §6）——首屏两行「封面 + 菜名 + meta」完整可见、不压提示条
+            columns = GRID_COLUMNS,
         )
-        // 本页没有侧栏：行首 ← 保持系统默认（回到顶部「返回 / 清空」按钮，README 按键表约定）；
-        // 首行 ↑ 原地停住（不跨区乱跳）；离开网格时记住卡片，回来按记忆恢复。
         grid.onWindowChanged = { updateHintBar() }
+        // 网格首行 ↑ → 顶栏当前 tab（几何邻接）；行首 ← 原地停住（本页没有左侧栏）
+        grid.onUpFromFirstRow = { topNav?.focusTab(navTab) ?: false }
+        grid.onLeftEdge = { true }
 
         hintBar = addHintBar(
             root,
-            listOf(
-                "方向键" to "浏览 / 选择",
-                "OK" to "查看详情",
-                "长按 OK" to "收藏 / 取消收藏",
-                "BACK" to "返回",
-            ),
+            CollectionHints.hints(hintZone, hasMore = true, favorites = isFavorites),
             rightText = hintRightText(),
         )
+        // 提示条左右内边距与顶栏 / 内容一致（40 设计 dp）
+        hintBar.setContentInset(TopNavBar.SIDE_INSET_DP, TopNavBar.SIDE_INSET_DP)
+        // 提示条随焦点区域更新（顶栏 / 清空 / 空态按钮 / 网格卡片）
+        root.viewTreeObserver.addOnGlobalFocusChangeListener { _, newFocus -> onFocusZoneChanged(newFocus) }
         updateHintBar()
+        // vc26（#3）：顶栏 attach 在内容之前，内容后加会排到顶栏之后 —— 再置顶一次（顶栏永远压住内容，同为首页同款）
+        topNav?.bringToFront()
     }
 
-    private fun hintRightText(): String = if (isFavorites) "我的收藏 · 离线" else "最近观看 · 离线"
+    /** 顶栏 tab / 齿轮上的方向键：↓ 回内容（网格记忆卡片 / 空态按钮）；其余交系统。 */
+    private fun onNavKey(keyCode: Int, event: KeyEvent): Boolean {
+        if (event.action != KeyEvent.ACTION_DOWN) return false
+        if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) return focusGridOrEmpty()
+        return false
+    }
 
-    /** 底部提示条：「▼ 到底继续加载」只在还有未加载条目时显示（0.2.3 主盒复验小项）。 */
-    private fun updateHintBar() {
+    /** 从顶栏 / 标题行按 ↓ 回内容：有菜品 → 网格（按记忆卡片 / 第 0 项）；空列表 → 空态「去逛逛」。 */
+    private fun focusGridOrEmpty(): Boolean {
+        if (!::grid.isInitialized) return false
+        if (grid.items.isEmpty()) return emptyAction.requestFocus()
+        val uid = grid.focusedUid
+        if (uid != null) {
+            grid.focusByUid(uid)
+        } else {
+            grid.focusIndex(0)
+        }
+        return true
+    }
+
+    private fun hintRightText(): String = ""
+
+    /**
+     * 底部提示条：文案按当前焦点区域（顶栏 / 清空 / 空态按钮 / 网格）切换；
+     * vc32（G-05/G-10）：每轮都从真实焦点区计算（顶栏 → NAV、空态 → EMPTY、内容 → GRID/HEADER），
+     * 不再沿用陈旧区域导致「顶栏焦点错显卡片键位」。[zoneOverride] = 事件已确定区域时直接指定。
+     */
+    private fun updateHintBar(zoneOverride: Int? = null) {
         if (!::hintBar.isInitialized) return
-        val hints = ArrayList<Pair<String, String>>(5)
-        hints += "方向键" to "浏览 / 选择"
-        hints += "OK" to "查看详情"
-        hints += "长按 OK" to "收藏 / 取消收藏"
-        if (!::grid.isInitialized || grid.hasMore) hints += "▼" to "到底继续加载"
-        hints += "BACK" to "返回"
-        hintBar.setHints(hints, rightText = hintRightText())
+        val hasMore = ::grid.isInitialized && grid.hasMore
+        val zone = zoneOverride ?: zoneOf(currentFocus)
+        hintZone = zone
+        hintBar.setHints(CollectionHints.hints(zone, hasMore, isFavorites), rightText = hintRightText())
     }
 
-    private val isFavorites: Boolean get() = mode == MODE_FAVORITES
+    private fun isNavView(view: View): Boolean {
+        val nav = topNav ?: return false
+        if (view === nav.settingsView()) return true
+        return nav.tabViews().any { it === view }
+    }
+
+    /** 列表是否为空（空态）。 */
+    private fun isListEmpty(): Boolean = !::grid.isInitialized || grid.items.isEmpty()
+
+    /** 当前焦点落在哪个区域。 */
+    private fun zoneOf(view: View?): Int = CollectionHints.effectiveZone(
+        when {
+            // vc32（G-05）：未聚焦时按布局默认 —— 顶栏在 → NAV（默认焦点落当前 tab），否则 GRID
+            view == null -> if (topNav != null) CollectionHints.ZONE_NAV else CollectionHints.ZONE_GRID
+            isNavView(view) -> CollectionHints.ZONE_NAV
+            view === emptyAction -> CollectionHints.ZONE_EMPTY
+            else -> CollectionHints.ZONE_GRID
+        },
+        isListEmpty(),
+    )
+
+    private fun onFocusZoneChanged(newFocus: View?) {
+        updateHintBar(zoneOf(newFocus))
+    }
 
     private fun refresh(restoreFocus: Boolean) {
         if (palettes == null) return
@@ -220,123 +495,153 @@ class CollectionActivity : TvActivity() {
             items = repo.recipesByUids(entries.map { it.uid })
             items.forEach { recipe ->
                 val entry = entries.firstOrNull { it.uid == recipe.uid }
-                val sub = when {
-                    entry == null -> RecipeFilters.cardSubtitle(recipe)
-                    entry.hasProgress -> "步骤 ${entry.stepNumber} / ${entry.stepTotal} · ${entry.percent ?: 0}%"
-                    else -> "看过 · ${RecipeMeta.relativeTime(now, entry.viewedAt)}"
+                val sub = if (entry == null) {
+                    RecipeFilters.cardSubtitle(recipe)
+                } else {
+                    "看过 · ${RecipeMeta.relativeTime(now, entry.viewedAt)}"
                 }
-                subs[recipe.uid] = CardSubtitle(
-                    text = sub,
-                    progressPercent = entry?.percent?.takeIf { entry.hasProgress },
-                )
+                subs[recipe.uid] = CardSubtitle(sub)
             }
         }
         subtitleMap = subs
 
-        countView.text = if (isFavorites) {
-            "共 ${items.size} 道 · 长按 OK 可取消收藏"
-        } else {
-            "共 ${items.size} 条 · 最多保留 ${com.yexingyu.howtocook.tv.data.UserStore.MAX_RECENTS} 条"
-        }
-        // 列表为空时「清空」不可聚焦（避免焦点落在禁用按钮上）；有数据时可正常聚焦
+        // vc32 栏头：「已收藏 · N 道」/「最近观看 · N 道」（N = 当前列表条数；量词统一「道」）
+        titleView.text = CollectionHeader.title(isFavorites, items.size)
+        // vc44 UI-010：有数据时在栏头右侧显示「按 MENU 键清空」纯提示文本；空列表时隐藏
         val hasItems = items.isNotEmpty()
-        clearBtn.isEnabled = hasItems
-        clearBtn.isFocusable = hasItems
-        clearBtn.isFocusableInTouchMode = false
-        clearBtn.alpha = if (hasItems) 1f else 0.4f
+        clearHintView.visibility = if (CollectionMenuClear.shouldShowHint(hasItems)) View.VISIBLE else View.GONE
 
         if (items.isEmpty()) {
+            // vc32（G-14）：空态把网格容器也收起（旧写法 gridHost 与空态同权重各占一半 → 空态重心沉到下半屏）
+            gridHost.visibility = View.GONE
             gridRecycler.visibility = View.GONE
             emptyContainer.visibility = View.VISIBLE
-            grid.submit(emptyList(), resetScroll = true)
             if (isFavorites) {
                 emptyTitle.text = "还没有收藏"
-                emptySub.text = "在详情页按「收藏」，或在任意菜谱卡上长按 OK 收藏"
-                emptyAction.text = "去分类逛逛"
-                emptyAction.setOnClickListener { startActivity(Intent(this, CatalogActivity::class.java)) }
+                emptySub.text = "「看到喜欢的菜，按一下收藏，改天慢慢做」"
             } else {
                 emptyTitle.text = "还没有观看记录"
-                emptySub.text = "打开任意菜谱详情或开始做饭，这里会记下进度"
-                emptyAction.text = "返回首页"
-                emptyAction.setOnClickListener { finish() }
+                emptySub.text = "「打开任意一道菜，看过的会记在这里」"
+            }
+            // 空态主按钮（墨底）= 回推荐（不带 extra → 首页默认焦点落主操作「看做法」）
+            emptyAction.text = EMPTY_ACTION_LABEL
+            emptyAction.setOnClickListener { goHome(focusNavTab = false) }
+            // 已经是空列表就不再重复提交（不重绑定、不闪）；从有数据变空才清一次
+            if (submittedKeys.isNotEmpty() || grid.items.isNotEmpty()) {
+                submittedKeys = emptyList()
+                grid.submit(emptyList(), resetScroll = true)
             }
         } else {
+            gridHost.visibility = View.VISIBLE
             emptyContainer.visibility = View.GONE
             gridRecycler.visibility = View.VISIBLE
-            // restoreFocus 时保留上次焦点 uid（submit 不清），好让 onResume 里按 uid 恢复
-            grid.submit(items, resetScroll = !restoreFocus)
+            val keys = CollectionListDiff.keys(items, subs)
+            // 内容没变（uid 顺序 + 副信息都一致）→ 保留旧内容 / 滚动位置 / 焦点，不重新 submit（不闪骨架）
+            if (!CollectionListDiff.isUnchanged(submittedKeys, keys)) {
+                submittedKeys = keys
+                // restoreFocus 时保留上次焦点 uid（submit 不清），好让 onResume 里按 uid 恢复
+                grid.submit(items, resetScroll = !restoreFocus)
+            }
         }
+        // vc32（G-05/G-10）：空 ↔ 满切换后按真实焦点区刷新提示条（空态不残留卡片键位 / 顶栏不残留）
+        updateHintBar()
     }
 
+    /** 把焦点放到顶栏当前 tab（收藏 / 最近）；§10：从顶栏停留切换进入后焦点留在该 tab，按 ↓ 才进内容。 */
+    private fun focusCurrentNavTab(): Boolean = topNav?.focusTab(navTab) ?: false
+
+    /**
+     * 进入页面的默认焦点（§10 vc18 P1-1）：从顶栏停留切换进来 → 焦点留在当前 tab（收藏 / 最近），按 ↓ 再进内容
+     * （不再自动聚焦首卡）；进程重建（有 [restoreUid]）→ 回原卡片 / 空态按钮；顶栏缺失才退回内容默认焦点。
+     */
     private fun focusInitial() {
-        if (grid.items.isEmpty()) {
-            emptyAction.requestFocus()
+        if (restoreUid != null) {
+            if (grid.items.isEmpty()) emptyAction.requestFocus() else grid.focusByUid(restoreUid)
             return
         }
-        if (restoreUid != null) {
-            grid.focusByUid(restoreUid)
-        } else {
-            grid.focusIndex(0)
-        }
+        if (focusCurrentNavTab()) return
+        if (grid.items.isEmpty()) emptyAction.requestFocus() else grid.focusIndex(0)
     }
 
-    /** 焦点丢失时：按 uid（当前记住的 / 重建前的）恢复，找不到回第 0 项；空列表聚焦空态按钮。 */
-    private fun restoreFocusOrEmpty() {
-        if (grid.items.isEmpty()) {
-            emptyAction.requestFocus()
-            return
-        }
+    /** 清空之后：空列表聚焦空态「去逛逛」；否则走默认落点。 */
+    private fun focusAfterClear() {
+        if (grid.items.isEmpty()) emptyAction.requestFocus() else focusInitial()
+    }
+
+    /**
+     * 焦点丢失时恢复：按 uid（当前记住的 / 重建前的）恢复；该条目已被移除（取消收藏 / 清空过）时
+     * 落到它原来的位置（或末项），不跳回第 0 项；还没进过网格（焦点在顶栏当前 tab）→ 保持 tab 焦点，不抢首卡。
+     */
+    private fun restoreFocusOrEmpty(fallbackIndex: Int = -1) {
         val uid = grid.focusedUid ?: restoreUid
         if (uid != null) {
-            grid.focusByUid(uid)
-        } else {
-            grid.focusIndex(0)
+            if (grid.items.any { it.uid == uid }) {
+                grid.focusByUid(uid)
+                return
+            }
+            if (grid.items.isEmpty()) {
+                emptyAction.requestFocus()
+                return
+            }
+            val target = if (fallbackIndex >= 0) fallbackIndex.coerceIn(0, grid.items.lastIndex) else 0
+            grid.focusIndex(target)
+            return
         }
+        // 还没进过网格（默认焦点在顶栏当前 tab）：保持 tab 焦点，不抢首卡
+        if (focusCurrentNavTab()) return
+        if (grid.items.isEmpty()) emptyAction.requestFocus() else grid.focusIndex(0)
     }
 
     private fun onCardLongPress(recipe: Recipe) {
+        // 取消收藏后这张卡会消失：记住它原来的位置，焦点落在原位置而不是跳回第 0 项
+        val indexBefore = grid.items.indexOfFirst { it.uid == recipe.uid }
         val nowFavorite = store.toggleFavorite(recipe.uid)
         toast(if (nowFavorite) "已收藏：${recipe.name}" else "已取消收藏：${recipe.name}")
         if (isFavorites) {
             refresh(restoreFocus = true)
             root.post {
-                if (currentFocus == null) restoreFocusOrEmpty()
+                if (currentFocus == null) restoreFocusOrEmpty(indexBefore)
             }
         }
     }
 
     private fun confirmClear() {
-        if (isFavorites) {
+        if (clearDialog?.isShowing == true) return
+        val dialog = if (isFavorites) {
             if (store.favoriteCount() == 0) return
             TvConfirmDialog(
                 context = this,
                 title = "清空收藏？",
-                message = "将删除全部 ${store.favoriteCount()} 道收藏，操作不可撤销。",
+                message = clearFavoritesMessage(store.favoriteCount()),
                 confirmText = "清空",
                 cancelText = "取消",
+                danger = true,
                 onConfirm = {
                     store.clearFavorites()
                     toast("已清空收藏")
                     refresh(restoreFocus = false)
-                    focusInitial()
+                    focusAfterClear()
                 },
-            ).show()
+            )
         } else {
             if (store.recentCount() == 0) return
             TvConfirmDialog(
                 context = this,
                 title = "清空最近观看？",
-                message = "将删除全部 ${store.recentCount()} 条最近观看记录（包括做饭进度），操作不可撤销。",
+                message = clearRecentMessage(store.recentCount()),
                 confirmText = "清空",
                 cancelText = "取消",
+                danger = true,
                 onConfirm = {
                     store.clearRecents()
                     toast("已清空最近观看")
                     refresh(restoreFocus = false)
-                    focusInitial()
+                    focusAfterClear()
                 },
-            ).show()
+            )
         }
+        clearDialog = dialog
+        dialog.show()
     }
 
     companion object {
@@ -345,7 +650,181 @@ class CollectionActivity : TvActivity() {
         private const val EXTRA_MODE = "mode"
         private const val KEY_FOCUS_UID = "collection_focus_uid"
 
+        /** 栏头标题字号（vc28 宋体 600 18 设计 sp = 36px：notes ① 栏目标题档）。 */
+        const val TITLE_SP = 18f
+
+        /** 栏头朱砂序号字号（设计 sp，vc32 G-14 替代孤立竖杠）：18（宋体 700「壹」）。 */
+        const val HEAD_ORDINAL_SP = 18f
+
+        /**
+         * 收藏 / 最近页网格列数（vc32 G-05）：**4 列紧凑网格**（v0.5.1 §6）——
+         * 卡片宽 ≈ 211 设计 dp、16:9 封面 ≈ 119 设计 dp，首屏两行「封面 + 菜名 + meta」完整可见，不压提示条。
+         */
+        const val GRID_COLUMNS = 4
+
+        /** 栏头细双线视图高度（设计 dp）：3 = 1px rule_strong + 2 设计 dp gap + 1px rule_soft。 */
+        const val HEAD_RULE_HEIGHT_DP = 3f
+
+        /** 栏头标题行与细双线之间的间距（设计 dp）：6。 */
+        const val HEAD_RULE_TOP_DP = 6f
+
+        /** 栏头细双线与网格之间的间距（设计 dp）：8。 */
+        const val GRID_TOP_GAP_DP = 8f
+
+        /** 空态标题字号（宋体 600 · 18 设计 sp = 36px）。 */
+        const val EMPTY_TITLE_SP = 18f
+
+        /** 空态副文案字号（vc32 G-07：系统无衬线 · 13 设计 sp = 26px）。 */
+        const val EMPTY_SUB_SP = 13f
+
+        /** 空态印章边长（设计 dp）：48（notes ⑥ 收藏空态 = 印章 48dp）。 */
+        const val EMPTY_SEAL_DP = 48f
+
+        /** 印章框内留白（设计 dp，vc29）：2 —— 与 PNG 自带 ~2 设计 dp 透明边叠加 → 印面四周 ≥ 4 设计 dp 余量。 */
+        const val EMPTY_SEAL_INSET_DP = 2f
+
+        /** 空态主按钮文案（墨底主按钮，回推荐）。 */
+        const val EMPTY_ACTION_LABEL = "回推荐"
+
+        /** 空态「回推荐」按钮高度（设计 dp）：28 = 56px（vc28 按钮档：主按钮高 28 设计 dp）。 */
+        const val EMPTY_ACTION_HEIGHT_DP = 28f
+
+        /**
+         * vc30（QA-VC28-12，与设置页同规则）清空收藏确认弹窗正文（纯逻辑，可单测）：
+         * N == 1 不说「全部 1 道」；N > 1 才用「全部 N 道」。
+         */
+        fun clearFavoritesMessage(count: Int): String =
+            if (count == 1) "将删除 1 道收藏，操作不可撤销。"
+            else "将删除全部 $count 道收藏，操作不可撤销。"
+
+        /** vc30（QA-VC28-12）清空最近观看确认弹窗正文：N == 1 不说「全部 1 条」。 */
+        fun clearRecentMessage(count: Int): String =
+            if (count == 1) "将删除 1 道最近观看记录，操作不可撤销。"
+            else "将删除全部 $count 道最近观看记录，操作不可撤销。"
+
         fun intent(context: Context, mode: String): Intent =
             Intent(context, CollectionActivity::class.java).putExtra(EXTRA_MODE, mode)
+    }
+}
+
+/**
+ * vc28 收藏 / 最近页栏头文案（纯逻辑，可单测）：
+ * 「已收藏 · N 道」/「最近观看 · N 条」（N = 当前列表条数；收藏按「道」，最近按「条」）。
+ */
+object CollectionHeader {
+
+    /** 栏头朱砂序号（vc32 G-14，宋体 700）：收藏 / 最近各一栏 → 「壹」。 */
+    const val ORDINAL = "壹"
+
+    /** 栏头标题：「已收藏 · N 道」/「最近观看 · N 道」（vc32 G-14：全站菜谱计数统一量词「道」）。 */
+    fun title(favorites: Boolean, count: Int): String =
+        if (favorites) "已收藏 · $count 道" else "最近观看 · $count 道"
+}
+
+/**
+ * v0.5.1 收藏 / 最近页「列表刷新不闪骨架」的纯逻辑（不依赖 Android，可单测）：
+ * 每条目用 `uid + 副信息` 组成签名；新旧签名序列完全一致 → 保留旧内容，不重新 submit（滚动位置 / 焦点 / 画面都不动）。
+ */
+object CollectionListDiff {
+
+    /** uid 与副信息之间的分隔（不会出现在菜名 / 副信息里的控制字符）。 */
+    const val KEY_SEPARATOR = "\u0001"
+
+    fun key(uid: String, subtitle: String): String = uid + KEY_SEPARATOR + subtitle
+
+    fun keys(recipes: List<Recipe>, subtitles: Map<String, CardSubtitle>): List<String> =
+        recipes.map { key(it.uid, subtitles[it.uid]?.text.orEmpty()) }
+
+    /** 旧签名与新签名完全一致（顺序也算）→ 列表没变。 */
+    fun isUnchanged(old: List<String>, new: List<String>): Boolean = old == new
+}
+
+/**
+ * vc44 UI-010 收藏 / 最近页 MENU 键清空与栏头提示语纯逻辑（不依赖 Android，可单测）：
+ * - 仅非空列表在栏头右侧显示「按 MENU 键清空」纯提示文本，空态隐藏；
+ * - 仅在已加载、列表非空、未弹出确认框、`KEYCODE_MENU`、`ACTION_DOWN` 且 `repeatCount == 0` 时触发清空确认弹窗。
+ */
+object CollectionMenuClear {
+
+    /** 对应 `KeyEvent.KEYCODE_MENU`。 */
+    const val KEY_MENU = 82
+
+    /** 对应 `KeyEvent.ACTION_DOWN`。 */
+    const val ACTION_DOWN = 0
+
+    /** 栏头右侧 MENU 清空提示文案。 */
+    const val HINT_TEXT = "按 MENU 键清空"
+
+    /** 栏头右侧 MENU 清空提示字号（设计 sp，12.5 对应 25px，3 米清晰且弱于标题/菜名）。 */
+    const val HINT_SP = 12.5f
+
+    fun hintText(hasItems: Boolean): String = if (hasItems) HINT_TEXT else ""
+
+    fun shouldShowHint(hasItems: Boolean): Boolean = hasItems
+
+    fun shouldTrigger(
+        keyCode: Int,
+        action: Int,
+        repeatCount: Int,
+        loaded: Boolean,
+        hasItems: Boolean,
+        dialogShowing: Boolean,
+    ): Boolean =
+        loaded &&
+            hasItems &&
+            !dialogShowing &&
+            keyCode == KEY_MENU &&
+            action == ACTION_DOWN &&
+            repeatCount == 0
+}
+
+/**
+ * v0.5.1 收藏 / 最近页底部提示条文案（纯逻辑，可单测）：随当前焦点区域切换，右侧页名仍走 [CollectionActivity.hintRightText]。
+ * 区域：顶栏导航 / 空态「去逛逛」/ 菜品网格。
+ */
+object CollectionHints {
+
+    /** 焦点在菜品网格（默认区域）。 */
+    const val ZONE_GRID = 0
+
+    /** 焦点在顶栏导航（tab / 齿轮设置）。 */
+    const val ZONE_NAV = 1
+
+    /** 焦点在空态「去逛逛」按钮上。 */
+    const val ZONE_EMPTY = 3
+
+    /**
+     * vc30（QA-VC28-13）把「焦点原始区域」折算成实际提示区域：
+     * 列表为空（空态）时，非顶栏区域（网格 / 未聚焦）一律落到 [ZONE_EMPTY]，
+     * 不再残留卡片键位（方向键浏览 / OK 查看详情 / 长按 OK 收藏·取消收藏 / ▼ 继续加载）。
+     * vc31（P-001）：空态时顶栏导航区同样折算成 [ZONE_EMPTY] —— 空列表没有菜品，
+     * 「↓ 看菜品」会误导（按 ↓ 实际落到空态按钮），收藏 / 最近两页空态文案保持一致。
+     */
+    fun effectiveZone(zone: Int, listEmpty: Boolean): Int =
+        if (listEmpty) ZONE_EMPTY else zone
+
+    /**
+     * vc32（G-05）：初始提示区域 —— 按页面真实布局绑定：顶栏在 → [ZONE_NAV]（默认焦点落当前 tab），
+     * 否则 [ZONE_GRID]；空列表统一折算成 [ZONE_EMPTY]。
+     */
+    fun initialZone(hasNav: Boolean, listEmpty: Boolean): Int =
+        effectiveZone(if (hasNav) ZONE_NAV else ZONE_GRID, listEmpty)
+
+    fun hints(zone: Int, hasMore: Boolean, favorites: Boolean): List<Pair<String, String>> = when (zone) {
+        // vc32（G-10）：顶栏焦点统一「方向键 停留切换 · ↓ 看菜品 · BACK 返回」，收藏 / 最近两页保持一致
+        ZONE_NAV -> HintBarSpec.navHints("看菜品")
+        ZONE_EMPTY -> listOf(
+            "OK" to "回推荐",
+            "BACK" to "返回",
+        )
+        else -> {
+            val list = ArrayList<Pair<String, String>>(5)
+            list += "方向键" to "浏览 / 选择"
+            list += "OK" to "查看详情"
+            list += "长按 OK" to (if (favorites) "取消收藏" else "收藏 / 取消收藏")
+            if (hasMore) list += "▼" to "到底继续加载"
+            list += "BACK" to "返回"
+            list
+        }
     }
 }

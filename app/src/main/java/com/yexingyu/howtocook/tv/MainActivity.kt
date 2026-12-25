@@ -1,14 +1,23 @@
 package com.yexingyu.howtocook.tv
 
+import android.content.Context
 import android.content.Intent
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
 import android.os.Bundle
+import android.os.SystemClock
 import android.text.TextUtils
-import android.util.TypedValue
+import android.util.Log
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -20,33 +29,39 @@ import com.yexingyu.howtocook.tv.data.PackInstallOutcome
 import com.yexingyu.howtocook.tv.data.PlaceholderPaletteMap
 import com.yexingyu.howtocook.tv.data.Recipe
 import com.yexingyu.howtocook.tv.data.RemotePackManifest
-import com.yexingyu.howtocook.tv.data.RecentEntry
 import com.yexingyu.howtocook.tv.logic.DeepLinkRoute
 import com.yexingyu.howtocook.tv.logic.DeepLinks
 import com.yexingyu.howtocook.tv.logic.PanelProtocol
-import com.yexingyu.howtocook.tv.logic.RecipeMeta
 import com.yexingyu.howtocook.tv.logic.StepHighlighter
 import com.yexingyu.howtocook.tv.logic.TableCombo
 import com.yexingyu.howtocook.tv.logic.TableComboPicker
 import com.yexingyu.howtocook.tv.logic.TableDish
 import com.yexingyu.howtocook.tv.logic.TipOfDay
 import com.yexingyu.howtocook.tv.logic.TonightPicker
+import com.yexingyu.howtocook.tv.ui.FocusTier
+import com.yexingyu.howtocook.tv.ui.FocusVisual
 import com.yexingyu.howtocook.tv.ui.FocusableCardView
+import com.yexingyu.howtocook.tv.ui.Fonts
+import com.yexingyu.howtocook.tv.ui.HintBarView
 import com.yexingyu.howtocook.tv.ui.HomeContent
 import com.yexingyu.howtocook.tv.ui.HomeScene
-import com.yexingyu.howtocook.tv.ui.HomeTableDialog
+import com.yexingyu.howtocook.tv.ui.LoadingMarkView
+import com.yexingyu.howtocook.tv.ui.MetaStars
 import com.yexingyu.howtocook.tv.ui.RecipeCoverView
 import com.yexingyu.howtocook.tv.ui.Shapes
+import com.yexingyu.howtocook.tv.ui.TextMetrics
+import com.yexingyu.howtocook.tv.ui.TipFormatter
+import com.yexingyu.howtocook.tv.ui.TopNavBar
+import com.yexingyu.howtocook.tv.ui.TopNavTab
 import com.yexingyu.howtocook.tv.ui.TvActivity
 import com.yexingyu.howtocook.tv.ui.TvConfirmDialog
-import com.yexingyu.howtocook.tv.ui.TvProgressBar
-import com.yexingyu.howtocook.tv.ui.TipFormatter
+import com.yexingyu.howtocook.tv.ui.TvRadii
 import com.yexingyu.howtocook.tv.ui.TvSurfaces
 import com.yexingyu.howtocook.tv.ui.UiScale
 import com.yexingyu.howtocook.tv.ui.Widgets
 import com.yexingyu.howtocook.tv.ui.color
+import com.yexingyu.howtocook.tv.ui.designTextSize
 import com.yexingyu.howtocook.tv.ui.frameParams
-import com.yexingyu.howtocook.tv.ui.installFocusScale
 import com.yexingyu.howtocook.tv.ui.linearParams
 import com.yexingyu.howtocook.tv.ui.setDesignPadding
 import com.yexingyu.howtocook.tv.ui.textView
@@ -56,77 +71,176 @@ import kotlinx.coroutines.withContext
 import java.util.Calendar
 
 /**
- * 首页（0.4.0 · 01-home）：左栏唯一全局导航 + 顶栏（品牌 + 本机时间问候 + 搜索入口 + 离线状态）+
- * 第一行 Hero「今晚吃什么」/ 右「一桌菜 · 今晚搭配」（有今晚菜单时切「今晚菜单 · 我选的菜」）+
- * 第二行「继续做饭」（最近 3 条进度，无进度整行隐藏）/ 右「今日小技巧」+
- * 第三行「按场景找」6 张场景卡（30 分钟内 / 新手友好 / 空气炸锅 / 早餐 / 汤与粥 / 一桌菜）。
+ * 首页（0.5.1 布局改版 v3 · 方案 B「晨光暖纸」浅色）：
+ * - **顶栏导航**（[TopNavBar]，WA 公共组件）：品牌 + 推荐 / 分类 / 收藏 / 最近 / 搜索 + 右侧时间 / 离线 / 齿轮设置；
+ *   当前 tab 深褐实底 + 奶白字，tab 只有 OK / 点击才切换（焦点移动只显焦点态）；
+ * - 内容左右 40 设计 dp（80px）安全边距，顶栏下 8 设计 dp 起，底部让出提示条；首屏顺序 = 顶栏 → Hero → 一桌菜 → 「30 分钟内」内容行；
+ * - **Hero**：左文右大图 —— 左：kicker `今晚吃什么`、菜名 37 设计 sp/800（长名自适应最小 26）、事实条一行
+ *   `约 90 分钟 ｜ ★★★★ 难度 ｜ 1790 大卡 · 估算`（时长 / 热量数字暖橙，星级深褐，单位弱文字）、简介 2 行、
+ *   `看做法`（深褐主按钮）+ `换一道`（暖卡其次按钮）；右：成品图 360×178 设计 dp（720×356px，右侧贴屏边出血，
+ *   左侧 28% 渐隐融入纸底，左圆角 20 设计 dp），文字不压图；
+ * - **一桌菜**（功能全保留：自动搭配 / 今晚菜单 / 换一桌 / 清空 / 点菜进详情）：标题前 2.5×12 设计 dp 暖橙竖条 + 今晚搭配 /
+ *   我选的菜 + 右侧 `换一桌` / `清空`；一排 3 张横向白卡（图 103×58 设计 dp + 菜名 13 设计 sp + `荤 · 40 分钟`）；
+ * - **按场景找 → 5 个菜谱内容行**（30 分钟内 / 新手友好 / 空气炸锅 / 早餐 / 汤与粥）：标题 + 真实数量 +
+ *   一排等宽铺满 5 张菜品卡（图高 86 设计 dp，圆角 8，菜名 11 设计 sp + `约 25 分钟 · 难度 ★★★`），行内左右滚动；
+ * - **今日小技巧**：低高度一条入口（整条可聚焦，OK 进 [TipActivity]）；
+ * - 焦点：默认焦点 = Hero「看做法」，方向键按屏幕几何邻接（[HomeContent.focusBelow] / [focusUp] / [focusRight] / [focusLeft]，
+ *   内容行左右先走行内相邻卡），无合法邻接原地停住、不回绕；提示条（[HintBarView]）随焦点更新 OK 文案；
+ *   从其它页返回时焦点与页面（推荐）同步；所有颜色 / 圆角 / 描边走 `R.color.*` token 与 [TvSurfaces] / [TvRadii]，不写十六进制字面量。
  *
- * 状态边界：一桌菜 / 今晚菜单 / 今日小技巧 的文案与选择走 [HomeContent]（纯函数）与 [TableComboPicker] /
- * [TipOfDay] / [UserStore]，本 Activity 只做布局、焦点与渲染。
+ * 状态边界：文案 / 尺寸常量 / 事实条 / 自适应字号 / 场景取数 / 几何邻接 / 焦点 tag 与提示条都走 [HomeContent]，
+ * 本 Activity 只做布局、焦点、渲染与页面跳转。
  */
 class MainActivity : TvActivity() {
 
     private lateinit var root: FrameLayout
-    private lateinit var loadingView: TextView
-    private lateinit var clockText: TextView
+    /** vc33：宋韵食帖冷启动加载标记（seal_shi + 文案 + 自绘三点脉动进度），首屏内容构建 / 失败后移除或切错误态。 */
+    private lateinit var loadingMark: LoadingMarkView
+    private lateinit var homeScroll: ScrollView
+    private lateinit var homeContent: LinearLayout
+    private lateinit var bannerHost: LinearLayout
     private lateinit var heroTitle: TextView
-    private lateinit var heroMeta: TextView
+    /** vc25：Hero 菜名行（毛笔菜名 + 右侧朱砂印章 seal_shi）与印章本身。 */
+    private lateinit var heroTitleRow: LinearLayout
+    private lateinit var heroSeal: ImageView
+    private lateinit var heroFactsRow: LinearLayout
+    private lateinit var heroTextColumn: LinearLayout
+    /** vc32 G-15a：Hero kicker（「早饭 / 午饭 / 今晚 吃什么」按时段刷新，与顶栏同一时间源）。 */
+    private lateinit var heroKickerText: TextView
     private lateinit var heroSummary: TextView
     private lateinit var heroCover: RecipeCoverView
-    private lateinit var heroStartBtn: TextView
+    private lateinit var heroDetailBtn: TextView
     private lateinit var heroShuffleBtn: TextView
-    private lateinit var homeContent: LinearLayout
     private lateinit var tableHost: LinearLayout
-    private lateinit var row2Host: LinearLayout
-    private lateinit var scenesRow: LinearLayout
+    private lateinit var tipHost: LinearLayout
 
-    private val railIds = HashMap<String, Int>()
-    private val railViews = HashMap<String, LinearLayout>()
-    /** 顶栏搜索入口（顶栏唯一可聚焦项；Hero 的 nextFocusUp 与更新提示条的 nextFocusUp 都指向它）。 */
-    private var topSearchChip: TextView? = null
+    private var topNav: TopNavBar? = null
+    private var hintBarView: HintBarView? = null
 
-    // 焦点链用到的内部视图（每次渲染后由 wireFocus() 重新接线）
+    /** 一桌菜右上药丸（自动搭配 = 换一桌；今晚菜单 = 清空），每次渲染重建。 */
     private var tableActionView: TextView? = null
     private val tableItemViews = ArrayList<View>()
-    private val continueViews = ArrayList<View>()
-    private var tipCardView: View? = null
-    private val sceneViews = ArrayList<View>()
+    /** 内容行菜品卡（含行内左右邻居；行内用左右键移动并让该行横向滚动）。 */
+    private val dishCardViews = ArrayList<View>()
+    private val dishStops = ArrayList<Pair<View, String>>()
+    private val dishRowNeighbors = HashMap<View, Pair<View?, View?>>()
+    /** vc19 P1-2 分批加载：每张内容行菜品卡的封面与菜谱（第 6–10 张先不 bind，行滚动 / 聚焦时懒绑）。 */
+    private val dishCardCover = HashMap<View, RecipeCoverView>()
+    private val dishCardRecipe = HashMap<View, Recipe>()
+    private val boundDishCards = HashSet<View>()
+    /** 今日小技巧入口行（每次渲染重建）。 */
+    private var tipRowView: View? = null
+    /** 数据包更新提示条的按钮（非空时才可聚焦）。 */
+    private var bannerButtons: List<View> = emptyList()
+
+    /** 焦点注册表：view ↔ tag（顶栏 / Hero / 一桌菜 / 内容行 / 小技巧 / 更新提示条）。 */
+    private val stopTag = LinkedHashMap<View, String>()
+    private val tagView = HashMap<String, View>()
+    private var navViews: List<View> = emptyList()
+
+    // Hero 事实条 / 自适应字号
+    /** vc28：当前 Hero 事实条数据（难度星 / 大卡 / 时长）。 */
+    private var heroFacts: HomeContent.HeroFacts? = null
+    private var titleFitKey = ""
 
     private var palettes: PlaceholderPaletteMap? = null
     private var loaded = false
     private var currentHero: Recipe? = null
     private var savedHeroId: String? = null
     private var shuffleOnLaunch = false
+    /** 启动 / 新 Intent 是否要求「焦点停在顶栏当前 tab」（`EXTRA_FOCUS_NAV_TAB = focus_nav_tab`）；冷启动无 extra 默认焦点仍「看做法」。 */
+    private var focusNavTabOnLaunch = false
     /** 自动搭配（「一桌菜」）当前结果；今晚菜单非空时首页显示今晚菜单，但仍保留它。 */
     private var autoCombo: TableCombo = TableCombo.EMPTY
     /** 最近聚焦的控件 tag（返回首页 / 重建后恢复焦点）。 */
     private var lastFocusTag: String? = null
-    /** Hero 元信息行自适应字号的缓存（同一文本 + 同一宽度只算一次，避免 layout ↔ 设字号死循环）。 */
-    private var heroMetaFitWidth = -1
-    private var heroMetaFitText = ""
-    private val picker: TonightPicker by lazy { TonightPicker(repo) }
+    private val picker: TonightPicker by lazy { TonightPicker(repo, poolProvider = { repo.homeRecipes() }) }
     private val app: HowToCookApplication get() = application as HowToCookApplication
-    /** 首页顶部非模态「发现新菜单数据包」提示条容器（在 Hero 上方，不阻塞首页）。 */
-    private var bannerHost: LinearLayout? = null
+
+    // ---------------------------------------------------------------- vc30：冷启动首屏内容就绪（≤2.5s）
+
+    /**
+     * vc30：首屏只同步构建「顶栏 + Hero + 一桌菜 + 第 1 个内容行（30 分钟内）」，其余 4 个内容行与今日小技巧在首帧后补齐：
+     * - [deferCovers]：首帧前封面只绑占位剪影（不发 Glide 请求），首帧后 [flushDeferredCovers] 统一发起；
+     * - [sceneRowsHost] / [sceneRowIndex]：场景行宿主与下一待建行下标（[appendNextSceneRow] 每帧补 1 行）；
+     * - [tipReady]：今日小技巧依赖全量 tips（后台 preload 完成后才渲染）；
+     * - [fullPreloadStarted]：后台全量解析只启动一次；[afterFrameWorkStarted]：首帧后工作单飞。
+     */
+    private var deferCovers = true
+    private val tableCoverViews = ArrayList<RecipeCoverView>()
+    private var sceneRowsHost: LinearLayout? = null
+    private var sceneRowPalette: PlaceholderPaletteMap? = null
+    private var sceneRowIndex = 0
+    /** vc32 G-09：5 个场景行按日期算好的展示菜（跨行去重 + 确定性轮换；同一天幂等）。 */
+    private var sceneRowPlan: List<List<Recipe>> = emptyList()
+    private var tipReady = false
+    private var fullPreloadStarted = false
+    private var afterFrameWorkStarted = false
+    private var loadRetried = false
     private var bannerUpdating = false
     private var bannerError: String? = null
     /** 本次页面加载时使用的数据包标识（packId:v版本）；回到首页发现数据包已切换则重建页面。 */
     private var loadedPackKey: String? = null
-    /** 首页纵向滚动容器（「换一道」后滚回顶部用）。 */
-    private var homeScroll: ScrollView? = null
+    /** 一桌菜右上药丸当前文案（自动搭配 = 换一桌；今晚菜单 = 清空），提示条同步用。 */
+    private var tableActionLabel: String = HomeContent.TABLE_REPLACE_LABEL
     /** 尚未处理的深链 / 面板 actionId（数据加载完成后再落地；onNewIntent 时若未加载完也先存这里）。 */
     private var pendingRoute: DeepLinkRoute? = null
 
+    // ---------------------------------------------------------------- 方向键（几何邻接）
+
+    private val directionKeyListener = View.OnKeyListener { v, keyCode, event ->
+        if (event.action != KeyEvent.ACTION_DOWN) return@OnKeyListener false
+        when (keyCode) {
+            KeyEvent.KEYCODE_DPAD_DOWN -> {
+                moveFocus(v, DIR_DOWN)
+                true
+            }
+            KeyEvent.KEYCODE_DPAD_UP -> {
+                moveFocus(v, DIR_UP)
+                true
+            }
+            KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                moveFocus(v, DIR_RIGHT)
+                true
+            }
+            KeyEvent.KEYCODE_DPAD_LEFT -> {
+                moveFocus(v, DIR_LEFT)
+                true
+            }
+            else -> false
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        StartupTrace.mark("main_oncreate_begin")
         root = newRoot()
         setContentView(root)
-        loadingView = textView(getString(R.string.main_status_loading), 14f, color(R.color.on_surface_variant))
-        root.addView(loadingView, frameParams(Gravity.CENTER))
+        loadingMark = LoadingMarkView(this, getString(R.string.main_status_loading))
+        root.addView(
+            loadingMark,
+            frameParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, gravity = Gravity.CENTER),
+        )
+        // 全局焦点监听：① 聚焦控件完整露出（顶栏 52 / 提示条 38 安全区内）；② lastFocusTag + 提示条 OK 文案；
+        // ③ vc19 P0-1：焦点落回 Hero 两个按钮（看做法 / 换一道）→ 整块 Hero 回到可视区（滚回顶部 0）；
+        // ④ vc19 P1-2：聚焦到内容行第 6–10 张卡（懒绑）时立即补绑封面与左右邻居。
+        root.viewTreeObserver.addOnGlobalFocusChangeListener { _, newFocus ->
+            if (newFocus == null) return@addOnGlobalFocusChangeListener
+            if (newFocus === heroDetailBtn || newFocus === heroShuffleBtn) scrollHeroToTop()
+            bindDishCardNeighborhood(newFocus)
+            ensureFocusedVisible(newFocus)
+            val tag = stopTag[newFocus] ?: return@addOnGlobalFocusChangeListener
+            if (tag != lastFocusTag) {
+                lastFocusTag = tag
+                updateHint(tag)
+            }
+        }
         savedHeroId = savedInstanceState?.getString(KEY_HERO_ID)
         shuffleOnLaunch = intent?.getBooleanExtra(EXTRA_SHUFFLE, false) == true
+        focusNavTabOnLaunch = intent?.getBooleanExtra(EXTRA_FOCUS_NAV_TAB, false) == true
         pendingRoute = resolveIncomingRoute(intent)
         loadData()
+        StartupTrace.mark("main_oncreate_end", 0)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -138,8 +252,19 @@ class MainActivity : TvActivity() {
                 picker.next(currentHero?.id)?.let { bindHero(it) }
                 scrollHeroToTop()
                 heroShuffleBtn.requestFocus()
+                ensureFocusedVisible(heroShuffleBtn)
             } else {
                 shuffleOnLaunch = true
+            }
+            return
+        }
+        // §9 顶栏停留切换配套：外部带 focus_nav_tab=true 进来 → 焦点落到顶栏「推荐」tab（不触发停留切换）
+        if (intent.getBooleanExtra(EXTRA_FOCUS_NAV_TAB, false)) {
+            intent.removeExtra(EXTRA_FOCUS_NAV_TAB)
+            if (loaded) {
+                focusOwnNavTab()
+            } else {
+                focusNavTabOnLaunch = true
             }
             return
         }
@@ -159,12 +284,21 @@ class MainActivity : TvActivity() {
             recreate()
             return
         }
+        // §11.1：从分类 / 收藏 / 搜索 / 设置返回时，焦点必须与当前页面（推荐）一致：
+        // 焦点停在顶栏（如残留 `nav:catalog`）→ 回主内容默认焦点「看做法」；
+        // 焦点丢失 → 回上次内容区焦点或默认「看做法」；内容区焦点保持（从详情返回保留原焦点）。
+        val curTag = currentFocus?.let { stopTag[it] }
+        val target = HomeContent.restoreFocusTag(curTag, lastFocusTag)
         refreshClock()
         renderTable()
-        renderRow2()
+        // vc30：tips 依赖全量数据，全量就绪（tipReady）前小技巧行留空，不在这里阻塞主线程
+        if (tipReady) renderTipRow()
         wireFocus()
         refreshUpdateBanner()
-        root.post { if (currentFocus == null) restoreFocusAfterResume() }
+        root.post {
+            restoreHomeFocusTag(target)
+            currentFocus?.let { ensureFocusedVisible(it) }
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -173,42 +307,172 @@ class MainActivity : TvActivity() {
     }
 
     private fun loadData() {
+        // vc30：重置首屏策略状态（数据包重建 / 回退重试时也从头来一遍）
+        deferCovers = true
+        tableCoverViews.clear()
+        sceneRowsHost = null
+        sceneRowPalette = null
+        sceneRowIndex = 0
+        afterFrameWorkStarted = false
+        StartupTrace.mark("home_loaddata_begin")
         lifecycleScope.launch {
-            val result = withContext(Dispatchers.IO) { runCatching { repo.preload() } }
+            // vc30：首页只等「首页字段」的轻量索引（data/home-index.json ~235KB，~50ms 级），不等 3MB recipes.json 全量解析
+            val ioStart = StartupTrace.nowMs()
+            val result = withContext(Dispatchers.IO) {
+                runCatching { repo.preloadHome() }.also {
+                    StartupTrace.mark("home_io_preload_done", StartupTrace.nowMs() - ioStart)
+                }
+            }
             result.fold(
-                onSuccess = { catalog ->
-                    palettes = catalog.palettes
+                onSuccess = { home ->
+                    palettes = home.palettes
                     loaded = true
                     loadedPackKey = packKey(app.activePack)
+                    tipReady = home.complete
+                    fullPreloadStarted = home.complete
+                    logPerf("home_data_ready")
+                    val tBuild = StartupTrace.nowMs()
                     buildContent()
-                    val hero = savedHeroId?.let { repo.recipeById(it) }
+                    StartupTrace.mark("phase_build_content", StartupTrace.nowMs() - tBuild)
+                    val hero = savedHeroId?.let { repo.homeRecipeById(it) }
                         ?: currentHero
                         ?: (if (shuffleOnLaunch) picker.next(null) else picker.pickForDate(todayKey()))
                     shuffleOnLaunch = false
+                    val tHero = StartupTrace.nowMs()
                     if (hero != null) bindHero(hero) else bindEmptyHero()
+                    StartupTrace.mark("phase_bind_hero", StartupTrace.nowMs() - tHero)
                     refreshClock()
+                    val tTable = StartupTrace.nowMs()
                     renderTable()
-                    renderRow2()
+                    StartupTrace.mark("phase_render_table", StartupTrace.nowMs() - tTable)
+                    // vc30：今日小技巧行依赖 tips（全量数据）——索引路径先留空，后台全量就绪后 startFullCatalogIfNeeded 再渲染
+                    if (tipReady) renderTipRow()
                     wireFocus()
-                    heroStartBtn.post { if (!heroStartBtn.isFocused) heroStartBtn.requestFocus() }
+                    StartupTrace.mark("home_content_built")
+                    // 默认焦点 = Hero 主操作「看做法」（不在顶栏）；仅当启动 Intent 带 focus_nav_tab=true 时才把焦点放到顶栏「推荐」
+                    heroDetailBtn.post {
+                        if (focusNavTabOnLaunch) {
+                            focusOwnNavTab()
+                        } else {
+                            if (!heroDetailBtn.isFocused) heroDetailBtn.requestFocus()
+                            updateHint(HomeContent.DEFAULT_FOCUS_TAG)
+                        }
+                        currentFocus?.let { ensureFocusedVisible(it) }
+                    }
                     // 后台检查菜单数据包更新：不阻塞首页显示与操作，失败静默，24h 节流
                     launchUpdateCheck()
                     // 冷启动深链 / 面板 actionId：首页数据就绪后再落地（Back 回首页）
                     consumePendingRoute()
+                    // vc30：首屏内容帧绘制后再做延后工作（封面 Glide / 其余内容行 / 后台全量解析）
+                    scheduleAfterFirstContentFrame()
                 },
                 onFailure = { error ->
-                    loadingView.text = getString(
-                        R.string.main_status_failed,
-                        error.message ?: error.javaClass.simpleName,
-                    )
+                    // vc30：快速解析的外部数据包内容损坏 → 回退内置包后重试一次（同旧版 loadActiveRepository 回落语义）
+                    val fallback = if (!loadRetried) {
+                        loadRetried = true
+                        withContext(Dispatchers.IO) { runCatching { app.fallbackFromBrokenActivePack() }.getOrNull() }
+                    } else {
+                        null
+                    }
+                    if (fallback != null) {
+                        loaded = false
+                        loadData()
+                    } else {
+                        loadingMark.showError(
+                            getString(
+                                R.string.main_status_failed,
+                                error.message ?: error.javaClass.simpleName,
+                            ),
+                        )
+                    }
                 },
             )
         }
     }
 
+    // ---------------------------------------------------------------- vc30：首帧后延后工作（封面 / 其余行 / 全量目录）
+
+    /** 首屏关键节点日志（QA 验收：`adb logcat -s HowToCookStartup`；耗时 = 进程启动至今 ms）。 */
+    private fun logPerf(stage: String) {
+        val elapsed = SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime()
+        Log.i(PERF_TAG, "$stage sinceProcessStart=${elapsed}ms")
+    }
+
+    /**
+     * vc30：等首屏内容帧（顶栏 + Hero + 一桌菜 + 30 分钟内首行）真正开始绘制时再排延后工作：
+     * - OnPreDraw 里记 `home_content_first_frame` 日志，并 `postOnAnimation` 把延后工作放到下一帧；
+     * - 另加 400ms 兜底（极端情况下窗口未走绘制回调时也要继续），由 [afterFrameWorkStarted] 保证只跑一次。
+     */
+    private fun scheduleAfterFirstContentFrame() {
+        StartupTrace.mark("schedule_first_frame_wait", 0)
+        val observer = root.viewTreeObserver
+        observer.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                val current = root.viewTreeObserver
+                if (current.isAlive) current.removeOnPreDrawListener(this)
+                logPerf("home_content_first_frame")
+                root.postOnAnimation { runAfterFirstContentFrameOnce() }
+                return true
+            }
+        })
+        root.postDelayed({ runAfterFirstContentFrameOnce() }, FIRST_FRAME_FALLBACK_MS)
+    }
+
+    private fun runAfterFirstContentFrameOnce() {
+        if (afterFrameWorkStarted || !loaded || isFinishing || isDestroyed) return
+        afterFrameWorkStarted = true
+        flushDeferredCovers()
+        buildDeferredSceneRows()
+    }
+
+    /** vc30：首帧后统一发起挂起的封面图片请求（占位剪影已在首帧显示，Glide 解码在后台线程）。 */
+    private fun flushDeferredCovers() {
+        deferCovers = false
+        if (::heroCover.isInitialized) heroCover.startPendingImage()
+        tableCoverViews.forEach { it.startPendingImage() }
+        dishCardCover.values.forEach { it.startPendingImage() }
+    }
+
+    /** vc30：逐帧补齐其余 4 个内容行（每帧 1 行，主线程不长时间卡顿）；补完后启动后台全量解析。 */
+    private fun buildDeferredSceneRows() {
+        if (isFinishing || isDestroyed) return
+        if (!appendNextSceneRow()) {
+            wireFocus()
+            logPerf("home_deferred_rows_done")
+            startFullCatalogIfNeeded()
+            return
+        }
+        wireFocus()
+        homeScroll.postOnAnimation { buildDeferredSceneRows() }
+    }
+
+    /**
+     * vc30：首帧后后台解析全量目录（3MB recipes.json + search-index + tips；双线程并发），完成后渲染今日小技巧行。
+     * 不阻塞首屏显示与操作；外部数据包全量解析失败时回退内置包并重建页面。
+     */
+    private fun startFullCatalogIfNeeded() {
+        if (fullPreloadStarted || !loaded) return
+        fullPreloadStarted = true
+        lifecycleScope.launch {
+            val ok = withContext(Dispatchers.IO) { runCatching { repo.preload() }.isSuccess }
+            if (isFinishing || isDestroyed) return@launch
+            if (!ok) {
+                val fallback = withContext(Dispatchers.IO) { runCatching { app.fallbackFromBrokenActivePack() }.getOrNull() }
+                if (fallback != null) {
+                    recreate()
+                    return@launch
+                }
+            }
+            logPerf("home_full_catalog_ready")
+            tipReady = true
+            renderTipRow()
+            wireFocus()
+        }
+    }
+
     private fun todayKey(): Int = DeepLinks.dateKey(System.currentTimeMillis())
 
-    // ---------------------------------------------------------------- 深链 / GHCP 面板 actionId（0.2.8）
+    // ---------------------------------------------------------------- 深链 / GHCP 面板 actionId
 
     /**
      * 从启动 / 新 Intent 里取路由：
@@ -234,7 +498,7 @@ class MainActivity : TvActivity() {
         applyRoute(route)
     }
 
-    /** 深链落点（IA §1.3 + 任务 S 路由表）；未知路由 / 坏参数 → 留在首页不崩溃。 */
+    /** 深链落点；未知路由 / 坏参数 → 留在首页不崩溃。 */
     private fun applyRoute(route: DeepLinkRoute) {
         when (route) {
             DeepLinkRoute.Home, DeepLinkRoute.Unknown -> Unit
@@ -251,20 +515,14 @@ class MainActivity : TvActivity() {
                 bindHero(next)
                 scrollHeroToTop()
                 toast("今晚吃什么：${next.name}")
-                heroStartBtn.post { heroStartBtn.requestFocus() }
+                heroDetailBtn.post { heroDetailBtn.requestFocus() }
             }
             DeepLinkRoute.Continue -> {
-                // 继续做饭：有进度 → 恢复做饭模式当前步；无 → 首页兜底（提示）
-                val entry = store.inProgressRecents().firstOrNull()
-                val recipe = entry?.let { repo.recipeByUid(it.uid) }
-                if (recipe != null) {
-                    startActivity(CookActivity.intent(this, recipe.id, resume = true))
-                } else {
-                    toast("还没有在做的菜 · 先在首页挑一道")
-                }
+                // 0.5.0 起不再有旧逐步引导模式：旧深链 `howtocooktv://continue` 只保留解析兼容，路由落首页「看做法」
+                heroDetailBtn.post { if (!heroDetailBtn.isFocused) heroDetailBtn.requestFocus() }
             }
             is DeepLinkRoute.Category -> {
-                // 非法 / 缺失分类 key → 分类页「全部」（IA §1.3）
+                // 非法 / 缺失分类 key → 分类页「全部」
                 val key = route.key?.takeIf { k -> repo.categories().any { it.key == k } }
                 startActivity(CatalogActivity.intent(this, key))
             }
@@ -277,12 +535,11 @@ class MainActivity : TvActivity() {
                 if (recipe != null) startActivity(DetailActivity.intent(this, recipe.id))
             }
             is DeepLinkRoute.Cook -> {
+                // 0.5.0 起不再有旧逐步引导模式：旧深链 `howtocooktv://cook?id=...` 改落对应菜谱详情页
                 val recipe = repo.recipeById(route.id)
-                if (recipe != null) startActivity(CookActivity.intent(this, recipe.id))
+                if (recipe != null) startActivity(DetailActivity.intent(this, recipe.id))
             }
             is DeepLinkRoute.Search -> {
-                // 搜索页（可带 ?q= 预填）；mode=favorites/recent 作别名。
-                // 旧 howtocooktv://search?mode=ingredient 仅解析层兼容（落搜索页），面板与应用内不再暴露原料推荐入口。
                 when (route.mode) {
                     "favorites" -> startActivity(CollectionActivity.intent(this, CollectionActivity.MODE_FAVORITES))
                     "recent" -> startActivity(CollectionActivity.intent(this, CollectionActivity.MODE_RECENT))
@@ -295,31 +552,46 @@ class MainActivity : TvActivity() {
         }
     }
 
+    // ---------------------------------------------------------------- 顶栏导航（WA 的 TopNavBar）
+
+    /** 顶栏 tab 被 OK / 点击选中（焦点移动不触发）：推荐 = 当前页；其余进对应页面。 */
+    private fun onNavTabSelected(tab: TopNavTab) {
+        when (tab) {
+            TopNavTab.RECOMMEND -> Unit
+            TopNavTab.CATALOG -> startActivity(CatalogActivity.intent(this, null))
+            TopNavTab.FAVORITES -> startActivity(CollectionActivity.intent(this, CollectionActivity.MODE_FAVORITES))
+            TopNavTab.RECENT -> startActivity(CollectionActivity.intent(this, CollectionActivity.MODE_RECENT))
+            TopNavTab.SEARCH -> startActivity(SearchActivity.intent(this, query = null))
+        }
+    }
+
     // ---------------------------------------------------------------- UI 骨架
 
     private fun buildContent() {
+        val tAll = StartupTrace.nowMs()
         root.removeAllViews()
-        val body = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            clipChildren = false
-            clipToPadding = false
+
+        // 顶栏导航（品牌 + 5 tab + 时间 / 离线 / 齿轮设置）：挂到 root 顶部（topMargin 20 设计 dp、高 32 设计 dp；实底 + 抬升压住滚动内容）
+        // §9 顶栏停留切换配套：冷启动（无 extra）autoFocusCurrentTab = false → 默认焦点仍「看做法」；
+        // Intent 带 focus_nav_tab=true 时才自动把焦点放到顶栏「推荐」tab。
+        val tNav = StartupTrace.nowMs()
+        val nav = attachTopNav(
+            currentTab = TopNavTab.RECOMMEND,
+            onSelect = { tab -> onNavTabSelected(tab) },
+            onSettings = { startActivity(Intent(this, SettingsActivity::class.java)) },
+            autoFocusCurrentTab = focusNavTabOnLaunch,
+        )
+        topNav = nav
+        navViews = ArrayList<View>().apply {
+            nav?.let { bar -> TopNavTab.entries.forEach { tab -> add(bar.tabView(tab)) } }
+            nav?.settingsView()?.let { add(it) }
         }
-        root.addView(body, frameParams(height = ViewGroup.LayoutParams.MATCH_PARENT, bottom = TvActivity.CONTENT_BOTTOM_MARGIN_DP))
+        refreshClock()
+        StartupTrace.mark("build_topnav", StartupTrace.nowMs() - tNav)
 
-        // 左栏宽 84 设计 dp（内缩 36 + 图标项区 48）：可聚焦导航项左缘 ≈ 82px（≥72px 安全线）
-        body.addView(buildRail(), LinearLayout.LayoutParams(dp(RAIL_WIDTH_DP), ViewGroup.LayoutParams.MATCH_PARENT))
-
-        // 主区：顶部栏固定在上方（不透明 bg），滚动容器只占顶部栏下方区域；顶部栏最后加入，压住越界内容
-        val main = FrameLayout(this).apply {
-            setDesignPadding(24f, 0f, TvActivity.SAFE_SIDE_DP, 0f)
-            clipChildren = true
-            clipToPadding = false
-        }
-        body.addView(main, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
-
-        val topBarHeight = dp(TOPBAR_HEIGHT_DP)
-
-        val scroll = ScrollView(this).apply {
+        // 内容滚动区：顶栏下（CONTENT_TOP_DP = 52 设计 dp）起，底部让出提示条（38 设计 dp）
+        // vc26：用 [HomeScrollView]（屏蔽 ScrollView 自带 requestChildFocus 即时跳滚），视口在顶栏下方干净裁剪（clipChildren/clipToPadding=true）
+        val scroll = HomeScrollView(this).apply {
             isVerticalScrollBarEnabled = false
             clipChildren = true
             clipToPadding = true
@@ -327,321 +599,290 @@ class MainActivity : TvActivity() {
             isFocusableInTouchMode = false
         }
         homeScroll = scroll
+        // 内容容器带 40 设计 dp 左右 padding：vc26 起恢复裁剪（**clipChildren = true**：裁到整页 0..960，子项不许越出页面），
+        // 但 **clipToPadding = false** 必须保留：clipToPadding 默认 true 会按「padding 盒」(40..920) 裁子 View，
+        // 把 Hero 右出血图切在 920（vc17/vc18 的坑）。外层视口裁剪仍由 ScrollView 负责（0..960 / 52..502，干净裁在顶栏下方）。
         homeContent = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            clipChildren = false
+            clipChildren = true
+            clipToPadding = false
+            setDesignPadding(HomeContent.CONTENT_SIDE_PAD_DP, 0f, HomeContent.CONTENT_SIDE_PAD_DP, 0f)
         }
-        // 数据包更新提示条（非模态）：只有发现新版且用户未「稍后」时才显示，位于第一行上方
+        // 数据包更新提示条（非模态）：只有发现新版且用户未「稍后」时才显示，位于 Hero 上方
         bannerHost = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            clipChildren = false
+            clipChildren = true
+            clipToPadding = false
             visibility = View.GONE
         }
         homeContent.addView(bannerHost, linearParams())
-        homeContent.addView(buildRow1(), linearParams(top = 4f))
-        row2Host = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            clipChildren = false
+        val tHero = StartupTrace.nowMs()
+        homeContent.addView(buildHero(), linearParams(top = HomeContent.CONTENT_TOP_GAP_DP))
+        StartupTrace.mark("build_hero", StartupTrace.nowMs() - tHero)
+        // 第一内容区：一桌菜（标题行 + 3 张横向白卡，renderTable 重建）
+        tableHost = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = true
+            clipToPadding = false
         }
-        homeContent.addView(row2Host, linearParams(top = ROW_GAP_DP))
-        homeContent.addView(buildRow3(), linearParams(top = ROW_GAP_DP))
-        homeContent.addView(View(this), linearParams(height = dp(6f)))
+        homeContent.addView(tableHost, linearParams(top = HomeContent.SECTION_GAP_DP))
+        // 第二内容区：按场景找 → 5 个菜谱内容行
+        val tScene = StartupTrace.nowMs()
+        homeContent.addView(buildSceneRows(), linearParams())
+        StartupTrace.mark("build_scene_row1", StartupTrace.nowMs() - tScene)
+        // 第三内容区：今日小技巧（低高度一条入口，整条可聚焦）
+        tipHost = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = true
+            clipToPadding = false
+        }
+        homeContent.addView(tipHost, linearParams(top = HomeContent.SECTION_GAP_DP))
+        homeContent.addView(View(this), linearParams(height = dp(10f)))
         scroll.addView(homeContent)
-        main.addView(
+        root.addView(
             scroll,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply {
-                topMargin = topBarHeight
+                topMargin = dp(TopNavBar.CONTENT_TOP_DP)
+                bottomMargin = dp(TvActivity.CONTENT_BOTTOM_MARGIN_DP)
             },
         )
-        // 顶栏：高度 = 顶部安全留白 27dp + 自身 28dp；不透明 bg 实体盖在滚动内容之上
-        val topBar = buildTopBar().apply {
-            setPadding(0, dp(TOPBAR_PADDING_TOP_DP), 0, 0)
-        }
-        main.addView(
-            topBar,
-            FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                topBarHeight,
-                Gravity.TOP,
-            ),
+
+        // 底部提示条：左缘与内容安全边距对齐（40 设计 dp）
+        val hintBar = addHintBar(
+            root,
+            HomeContent.hintHints(lastFocusTag),
+            rightText = "",
         )
+        hintBar.setContentInset(HomeContent.CONTENT_SIDE_PAD_DP, HomeContent.CONTENT_SIDE_PAD_DP)
+        hintBarView = hintBar
+
+        // 顶栏（实底 + elevation）再次置顶：滚动内容（52 设计 dp 以下才可绘制）永远压在顶栏实底之下
+        topNav?.bringToFront()
         wireFocus()
         refreshUpdateBanner()
-
-        addHintBar(
-            root,
-            listOf(
-                "方向键" to "浏览 / 选择",
-                "OK" to "打开 · 开始做饭",
-                "BACK" to "退出",
-            ),
-            rightText = "HowToCook TV · 离线",
-        )
-    }
-
-    // ---------------------------------------------------------------- 左栏
-
-    private fun buildRail(): LinearLayout {
-        val rail = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            background = Shapes.roundRect(0xFF100D0A.toInt(), 0f, color(R.color.card_line_soft), dp(0.5f).coerceAtLeast(1))
-            // 左内缩 36 设计 dp = 72px：可聚焦导航项不落安全区外（焦点环不贴屏幕左缘）
-            setDesignPadding(36f, 11f, 0f, 9f)
-            clipChildren = false
-        }
-        // 品牌标：深色底 + 细描边 + 暖白火焰小图标（橙色只保留给焦点环 / 当前项指示条）
-        val logo = FrameLayout(this).apply {
-            background = Shapes.roundRect(
-                0xFF2B1E17.toInt(),
-                UiScale.dpf(10f),
-                0xFF463324.toInt(),
-                dp(0.5f).coerceAtLeast(1),
-            )
-        }
-        val flame = ImageView(this).apply {
-            setImageResource(R.drawable.ic_logo_flame)
-            setColorFilter(color(R.color.on_surface))
-        }
-        logo.addView(flame, FrameLayout.LayoutParams(dp(14f), dp(14f), Gravity.CENTER))
-        rail.addView(logo, linearParams(width = dp(28f), height = dp(28f), bottom = 12f))
-
-        rail.addView(railItem("recommend", R.drawable.ic_nav_home, "推荐", active = true) { focusHero() })
-        rail.addView(railItem("catalog", R.drawable.ic_nav_grid, "分类", active = false) {
-            startActivity(Intent(this, CatalogActivity::class.java))
-        })
-        rail.addView(railItem("favorites", R.drawable.ic_nav_heart, "收藏", active = false) {
-            startActivity(CollectionActivity.intent(this, CollectionActivity.MODE_FAVORITES))
-        })
-        rail.addView(railItem("recent", R.drawable.ic_nav_clock, "最近", active = false) {
-            startActivity(CollectionActivity.intent(this, CollectionActivity.MODE_RECENT))
-        })
-        rail.addView(railItem("search", R.drawable.ic_nav_search, "搜索", active = false) {
-            startActivity(Intent(this, SearchActivity::class.java))
-        })
-        rail.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
-        rail.addView(railItem("settings", R.drawable.ic_nav_settings, "设置", active = false) {
-            startActivity(Intent(this, SettingsActivity::class.java))
-        })
-        return rail
-    }
-
-    /** 左栏一项：深色底 / 选中项深色块 + 左侧 1.5 设计 dp 暖橙指示条；聚焦 = ring 外环 + 轻微放大。 */
-    private fun railItem(
-        key: String,
-        iconRes: Int,
-        label: String,
-        active: Boolean,
-        onClick: () -> Unit,
-    ): FrameLayout {
-        val radius = UiScale.dpf(9f)
-        val surfaceFocus = color(R.color.surface_focus)
-        val ring = color(R.color.ring)
-        val item = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            isClickable = true
-            background = Shapes.stateList(
-                Shapes.STATE_PRESSED to Shapes.roundRect(surfaceFocus, radius, ring, dp(1f).coerceAtLeast(1)),
-                Shapes.STATE_FOCUSED to Shapes.roundRect(surfaceFocus, radius, ring, dp(1.5f).coerceAtLeast(2)),
-                Shapes.STATE_DEFAULT to if (active) {
-                    Shapes.roundRect(0xFF2A1E17.toInt(), radius, color(R.color.card_line), dp(0.5f).coerceAtLeast(1))
-                } else {
-                    Shapes.roundRect(0x00000000, radius)
-                },
-            )
-            installFocusScale(1.04f)
-            setOnClickListener { onClick() }
-        }
-        val tint = if (active) color(R.color.on_surface) else color(R.color.on_surface_variant)
-        val icon = ImageView(this).apply {
-            setImageResource(iconRes)
-            setColorFilter(tint)
-        }
-        item.addView(icon, LinearLayout.LayoutParams(dp(12f), dp(12f)))
-        val text = textView(label, 7f, tint, bold = true, minSp = 12f).apply { gravity = Gravity.CENTER }
-        item.addView(text, linearParams(top = 1.5f))
-        item.tag = "rail:$key"
-        item.id = View.generateViewId()
-        railIds[key] = item.id
-        railViews[key] = item
-
-        val wrap = FrameLayout(this).apply { clipChildren = false }
-        wrap.addView(item, FrameLayout.LayoutParams(dp(38f), dp(34f), Gravity.CENTER))
-        if (active) {
-            val bar = View(this).apply { background = Shapes.roundRect(color(R.color.primary), UiScale.dpf(1.5f)) }
-            wrap.addView(bar, FrameLayout.LayoutParams(dp(1.5f), dp(18f), Gravity.START or Gravity.CENTER_VERTICAL))
-        }
-        wrap.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38f)).apply {
-            topMargin = dp(1f)
-            bottomMargin = dp(1f)
-        }
-        return wrap
-    }
-
-    // ---------------------------------------------------------------- 顶栏
-
-    private fun buildTopBar(): LinearLayout {
-        val bar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            clipChildren = false
-            // 不透明深色底：顶部栏固定在滚动内容之上，滚动时不会与内容文字重叠
-            background = Shapes.roundRect(color(R.color.bg), 0f)
-        }
-        val brand = textView("HowToCook TV", 17f, color(R.color.on_surface), bold = true)
-        bar.addView(brand)
-        clockText = textView("", 12f, color(R.color.on_surface_variant)).apply { maxLines = 1 }
-        bar.addView(clockText, linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, left = 8f))
-        bar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-
-        // 顶栏唯一可聚焦项：搜索入口（放大镜 + 文案），ring 外环 + 轻放大
-        val search = Widgets.chip(this, SEARCH_LABEL, 11.5f).apply {
-            id = View.generateViewId()
-            setDesignPadding(11f, 0f, 13f, 0f)
-            gravity = Gravity.CENTER
-            background = Shapes.stateList(
-                Shapes.STATE_FOCUSED to Shapes.layer(
-                    Shapes.roundRect(color(R.color.surface_focus), UiScale.dpf(999f)),
-                    Shapes.roundRect(Color.TRANSPARENT, UiScale.dpf(999f), color(R.color.ring), dp(1.5f).coerceAtLeast(2)),
-                ),
-                Shapes.STATE_DEFAULT to Shapes.roundRect(
-                    color(R.color.pill_bg),
-                    UiScale.dpf(999f),
-                    color(R.color.card_line),
-                    dp(0.5f).coerceAtLeast(1),
-                ),
-            )
-            setOnClickListener { startActivity(Intent(this@MainActivity, SearchActivity::class.java)) }
-        }
-        val searchIcon = getDrawable(R.drawable.ic_nav_search)?.mutate()
-        if (searchIcon != null) {
-            searchIcon.setBounds(0, 0, dp(11f), dp(11f))
-            searchIcon.setTint(color(R.color.on_surface_variant))
-            search.setCompoundDrawables(searchIcon, null, null, null)
-            search.compoundDrawablePadding = dp(4f)
-        }
-        topSearchChip = search
-        bar.addView(search, linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, height = dp(23f)))
-
-        val status = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val dot = View(this).apply { background = Shapes.oval(color(R.color.dot_ok)) }
-        status.addView(dot, LinearLayout.LayoutParams(dp(4.5f), dp(4.5f)))
-        val statusText = textView("离线 · ${repo.recipeCount} 道", 11f, color(R.color.on_surface_variant)).apply { maxLines = 1 }
-        status.addView(statusText, linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, left = 4.5f))
-        bar.addView(status, linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, left = 10f))
-        return bar
+        StartupTrace.mark("build_content_done", StartupTrace.nowMs() - tAll)
     }
 
     private fun refreshClock() {
-        if (!::clockText.isInitialized) return
         val now = Calendar.getInstance()
-        clockText.text = HomeContent.clockLine(now.get(Calendar.HOUR_OF_DAY), now.get(Calendar.MINUTE))
+        val hour = now.get(Calendar.HOUR_OF_DAY)
+        topNav?.setClock(HomeContent.clockLine(hour, now.get(Calendar.MINUTE)))
+        // vc32 G-15a：时段文案与顶栏同一时间源（跨时段回到首页 / 重建时同步）
+        if (::heroKickerText.isInitialized) heroKickerText.text = HomeContent.heroKicker(hour)
     }
 
-    // ---------------------------------------------------------------- 第一行：Hero + 一桌菜
+    /** 当前本机小时（0–23）：顶栏问候、Hero kicker、一桌菜副标共用同一时间源。 */
+    private fun currentHour(): Int = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
 
-    private fun buildRow1(): LinearLayout {
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            clipChildren = false
-        }
-        row.addView(buildHero(), LinearLayout.LayoutParams(0, dp(HERO_HEIGHT_DP), 1f))
-        row.addView(View(this), LinearLayout.LayoutParams(dp(COL_GAP_DP), 1))
-        tableHost = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = TvSurfaces.card(this@MainActivity, 13f)
-            clipChildren = false
-            setDesignPadding(15f, 14f, 15f, 12f)
-        }
-        row.addView(tableHost, LinearLayout.LayoutParams(dp(SIDE_CARD_WIDTH_DP), dp(HERO_HEIGHT_DP)))
-        return row
-    }
+    // ---------------------------------------------------------------- 第一区：Hero（左文右大图）
 
     private fun buildHero(): FrameLayout {
         val hero = FrameLayout(this).apply {
-            background = TvSurfaces.hero(this@MainActivity, 13f)
             clipChildren = false
+            clipToPadding = false
+            minimumHeight = dp(HomeContent.HERO_HEIGHT_DP)
         }
-        heroCover = RecipeCoverView(this, cornerRadiusDesign = 11.5f)
-        hero.addView(
+        // vc28 宋韵食帖：右侧纸相框成品图 —— 纸白内衬 5 设计 dp + 1px rule_main + 圆角 3 设计 dp + 阴影 10%；
+        // 图 320×180 设计 dp（640×360px）、圆角 1.5 设计 dp；相框右缘对齐内容右缘 920（不再出血屏外）
+        val frame = FrameLayout(this).apply {
+            background = TvSurfaces.frame(this@MainActivity, HomeContent.HERO_FRAME_RADIUS_DP)
+            setDesignPadding(
+                HomeContent.HERO_FRAME_PAD_DP,
+                HomeContent.HERO_FRAME_PAD_DP,
+                HomeContent.HERO_FRAME_PAD_DP,
+                HomeContent.HERO_FRAME_PAD_DP,
+            )
+            clipChildren = true
+            clipToPadding = true
+        }
+        heroCover = RecipeCoverView(this, cornerRadiusDesign = HomeContent.HERO_COVER_RADIUS_DP)
+        frame.addView(
             heroCover,
-            frameParams(width = dp(199f), height = dp(142f), right = 14f, gravity = Gravity.END or Gravity.CENTER_VERTICAL),
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
+        )
+        hero.addView(
+            frame,
+            FrameLayout.LayoutParams(
+                dp(HomeContent.HERO_FRAME_WIDTH_DP),
+                dp(HomeContent.HERO_FRAME_HEIGHT_DP),
+                Gravity.END or Gravity.TOP,
+            ),
         )
 
+        // 左文列：宽 500 设计 dp（1000px），垂直居中
         val left = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
-            setDesignPadding(18f, 13f, 221f, 12f)
+            clipChildren = true
+            clipToPadding = false
+            setDesignPadding(0f, HomeContent.HERO_TEXT_TOP_PAD_DP, 0f, 0f)
         }
-        // Hero kicker：非交互标签 = 深底 + 细描边 + 暖白字 + 小圆点（橙色只保留给焦点环）
+        heroTextColumn = left
+        // kicker：朱砂圆点 3.5 设计 dp + 「{早饭/午饭/今晚}吃什么 · 已经替你想好了」无衬线 11 设计 sp（t_2）；vc32 G-15a 按时段
         val kicker = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = Shapes.roundRect(
-                0xFF2D2119.toInt(),
-                UiScale.dpf(999f),
-                0xFF4A3527.toInt(),
-                dp(0.5f).coerceAtLeast(1),
-            )
-            setDesignPadding(7.5f, 3f, 9f, 3f)
         }
-        val kickerDot = View(this).apply { background = Shapes.oval(color(R.color.ring)) }
-        kicker.addView(kickerDot, LinearLayout.LayoutParams(dp(4f), dp(4f)))
         kicker.addView(
-            textView("今晚吃什么", 10f, color(R.color.on_surface), bold = true).apply { gravity = Gravity.CENTER_VERTICAL },
-            linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, left = 4.5f),
+            View(this).apply { background = Shapes.oval(color(R.color.cinnabar)) },
+            LinearLayout.LayoutParams(dp(HomeContent.HERO_KICKER_DOT_DP), dp(HomeContent.HERO_KICKER_DOT_DP)),
         )
-        left.addView(kicker, linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, height = dp(16f)))
+        heroKickerText = textView(HomeContent.heroKicker(currentHour()), HomeContent.HERO_KICKER_SP, color(R.color.t_2)).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            letterSpacing = 0.07f
+        }
+        kicker.addView(
+            heroKickerText,
+            linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, left = HomeContent.HERO_KICKER_GAP_DP),
+        )
+        kicker.addView(
+            textView(HomeContent.HERO_KICKER_SUB, HomeContent.HERO_KICKER_SUB_SP, color(R.color.t_2)).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                maxLines = 1
+                letterSpacing = 0.07f
+            },
+            linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, left = 4f),
+        )
+        kicker.minimumHeight = dp(HomeContent.HERO_KICKER_HEIGHT_DP)
+        left.addView(kicker, linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT))
 
-        heroTitle = textView("", 32f, color(R.color.on_surface), bold = true).apply {
+        // 菜名 Noto Serif SC 700 70 设计 dp（140px）、字距 5 设计 dp、t_1；长名自适应缩到最小 26 设计 sp（不省略）；
+        // 右上朱砂印章 seal_shi 27 设计 dp（非焦点 / 不可点 / 无障碍隐藏、不进焦点链），上偏移 13 设计 dp
+        heroTitle = textView("", HomeContent.HERO_TITLE_SP, color(R.color.t_1), bold = true).apply {
             maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
             gravity = Gravity.CENTER_VERTICAL
+            letterSpacing = HomeContent.HERO_TITLE_LETTER_SPACING
+            typeface = Fonts.serifBold(this@MainActivity)
         }
-        left.addView(heroTitle, linearParams(height = dp(38f), top = 3f))
-        heroMeta = textView("", 11.5f, color(R.color.on_surface_variant)).apply {
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
+        heroTitleRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.TOP
+            clipChildren = false
+        }
+        heroTitleRow.addView(heroTitle, linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT))
+        heroSeal = ImageView(this).apply {
+            id = View.generateViewId()
+            setImageResource(R.drawable.seal_shi)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            isFocusable = false
+            isFocusableInTouchMode = false
+            isClickable = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            contentDescription = null
+        }
+        heroTitleRow.addView(
+            heroSeal,
+            linearParams(
+                width = dp(HomeContent.HERO_SEAL_SIZE_DP),
+                height = dp(HomeContent.HERO_SEAL_SIZE_DP),
+                left = HomeContent.HERO_SEAL_GAP_DP,
+                top = HomeContent.HERO_SEAL_TOP_DP,
+            ),
+        )
+        left.addView(
+            heroTitleRow,
+            linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, top = HomeContent.HERO_TITLE_TOP_DP),
+        )
+
+        // 事实条：难度 ★★★★ ｜ 1185 大卡 · 估算 ｜ 约 1 小时（内容由 rebuildHeroFacts 按数据重建）
+        heroFactsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            clipChildren = true
+            clipToPadding = false
         }
-        // 元信息行（约 3 小时 30 分钟 · 难度 ★★★★ · 约 282 大卡（估算））过长时自适应缩号，保证整行完整不截断
-        heroMeta.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ -> fitHeroMeta(right - left) }
-        left.addView(heroMeta, linearParams(height = dp(17f), top = 2f))
-        heroSummary = textView("", 12f, color(R.color.text_desc)).apply {
+        left.addView(
+            heroFactsRow,
+            linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, top = HomeContent.HERO_FACT_TOP_DP),
+        )
+
+        heroSummary = textView("", HomeContent.HERO_SUMMARY_SP, color(R.color.t_2)).apply {
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
-            setLineSpacing(dp(1f).toFloat(), 1.45f)
+            // 行高 1.6（CJK 字形行高约 1.3 em → 倍率 1.23）
+            setLineSpacing(0f, HomeContent.HERO_SUMMARY_LINE_FACTOR)
             gravity = Gravity.CENTER_VERTICAL
         }
-        left.addView(heroSummary, linearParams(top = 2f))
+        left.addView(heroSummary, linearParams(top = HomeContent.HERO_SUMMARY_TOP_DP))
 
+        // 按钮：看做法 = 墨 #2A1C12 实底 + #FCF6EA 字；换一道 = 透明 + 1px #C6B292；高 28 设计 dp、圆角 4、字 13 设计 sp 粗体
         val buttons = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            clipChildren = true
+            clipToPadding = false
         }
-        heroStartBtn = Widgets.primaryPill(this, "▶ 开始做饭", 13f).apply { id = View.generateViewId() }
-        heroShuffleBtn = Widgets.ghostPill(this, "换一道", 13f).apply { id = View.generateViewId() }
-        buttons.addView(heroStartBtn, linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, height = dp(28f)))
-        buttons.addView(heroShuffleBtn, linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, height = dp(28f), left = 8f))
-        left.addView(buttons, linearParams(top = 5f))
-        hero.addView(left, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        heroDetailBtn = Widgets.primaryPill(this, "看做法", HomeContent.HERO_BUTTON_SP).apply {
+            id = View.generateViewId()
+            text = "看做法"
+            letterSpacing = HomeContent.HERO_BUTTON_LETTER_SPACING
+            setDesignPadding(HomeContent.HERO_BUTTON_PAD_H_DP, 0f, HomeContent.HERO_BUTTON_PAD_H_DP, 0f)
+        }
+        heroShuffleBtn = Widgets.ghostPill(this, "换一道", HomeContent.HERO_BUTTON_SP).apply {
+            id = View.generateViewId()
+            text = "换一道"
+            letterSpacing = HomeContent.HERO_BUTTON_LETTER_SPACING
+            setDesignPadding(HomeContent.HERO_BUTTON_PAD_H_DP, 0f, HomeContent.HERO_BUTTON_PAD_H_DP, 0f)
+        }
+        buttons.addView(
+            heroDetailBtn,
+            linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, height = dp(HomeContent.HERO_BUTTON_HEIGHT_DP)),
+        )
+        buttons.addView(
+            heroShuffleBtn,
+            linearParams(
+                width = ViewGroup.LayoutParams.WRAP_CONTENT,
+                height = dp(HomeContent.HERO_BUTTON_HEIGHT_DP),
+                left = HomeContent.HERO_BUTTON_GAP_DP,
+            ),
+        )
+        left.addView(buttons, linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, top = HomeContent.HERO_ACTIONS_TOP_DP))
+
+        hero.addView(
+            left,
+            FrameLayout.LayoutParams(
+                dp(HomeContent.HERO_TEXT_WIDTH_DP),
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                Gravity.START or Gravity.CENTER_VERTICAL,
+            ),
+        )
+        left.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+            val maxWidth = v.width - v.paddingLeft - v.paddingRight
+            if (::heroTitle.isInitialized) fitHeroTitle(maxWidth)
+        }
         return hero
     }
-
     private fun bindHero(recipe: Recipe) {
         currentHero = recipe
         heroTitle.text = recipe.name
-        heroMeta.text = RecipeMeta.metaLine(recipe)
-        heroMetaFitText = ""
-        fitHeroMeta(heroMeta.width)
+        titleFitKey = ""
+        val maxWidth = heroTextMaxWidth()
+        // vc28：菜名右侧固定 27 设计 dp 印章 + 11 设计 dp 间距 → 菜名自适应/实测宽度按「文字列 500 − 38 = 462」计算
+        val titleMaxWidth = maxWidth - dp(HomeContent.HERO_SEAL_SIZE_DP + HomeContent.HERO_SEAL_GAP_DP)
+        if (titleMaxWidth > 0) {
+            fitHeroTitle(titleMaxWidth)
+        } else {
+            heroTitle.designTextSize(HomeContent.heroTitleSp(recipe.name), HomeContent.HERO_TITLE_MIN_SP)
+        }
+        rebuildHeroFacts(recipe)
         // 去掉「简介：」前缀并允许 2 行；再过 stripMarkdown 兜底旧外部数据包的 Markdown 链接 / 强调
         heroSummary.text = StepHighlighter.stripMarkdown(recipe.summary).ifBlank { recipe.categoryName }
-        heroCover.bind(recipe, palettes!!, full = true)
-        heroStartBtn.setOnClickListener { startActivity(CookActivity.intent(this, recipe.id)) }
+        // Hero 用大图（covers/full 960×540）+ 按显示尺寸 override（760×356px）解码
+        heroCover.bind(
+            recipe,
+            palettes!!,
+            full = true,
+            targetWidthPx = dp(HomeContent.HERO_COVER_WIDTH_DP + HomeContent.HERO_COVER_OFFSCREEN_DP),
+            targetHeightPx = dp(HomeContent.HERO_COVER_HEIGHT_DP),
+            deferImage = deferCovers,
+        )
+        heroDetailBtn.text = "看做法"
+        heroDetailBtn.isEnabled = true
+        heroDetailBtn.isFocusable = true
+        heroShuffleBtn.text = "换一道"
+        heroShuffleBtn.isEnabled = true
+        heroShuffleBtn.isFocusable = true
+        heroDetailBtn.setOnClickListener { openDetail(recipe) }
         heroShuffleBtn.setOnClickListener {
             val next = picker.next(recipe.id) ?: return@setOnClickListener
             bindHero(next)
@@ -649,73 +890,225 @@ class MainActivity : TvActivity() {
             scrollHeroToTop()
             toast("换了一道：${next.name}")
         }
-        heroStartBtn.contentDescription = "开始做饭：${recipe.name}"
+        heroDetailBtn.contentDescription = "看做法：${recipe.name}"
         heroShuffleBtn.contentDescription = "换一道"
     }
 
+    private fun heroTextMaxWidth(): Int {
+        if (!::heroTextColumn.isInitialized) return 0
+        val w = heroTextColumn.width - heroTextColumn.paddingLeft - heroTextColumn.paddingRight
+        return if (w > 0) w else 0
+    }
+
     /**
-     * Hero 元信息行自适应字号：从 [HERO_META_SP]（11.5 设计 sp）起每步缩 0.5，最小 [HERO_META_MIN_SP]（9.5），
-     * 只要整行宽度 ≤ 可用宽度就停 → 长时长（如「约 3 小时 30 分钟 · 难度 ★★★★ · 约 282 大卡（估算）」）完整显示，
-     * 不再被单行省略截掉末尾「（估算）」。
+     * Hero 菜名自适应：从 [HomeContent.heroTitleSp]（37 设计 sp 起按文字列 380 − 印章 24 = 356 设计 dp 粗估）开始，
+     * 再用真实字宽（含字距）逐 0.5 缩，最小 26 设计 sp → 长菜名（最长 10 字）整行完整显示、不被省略，
+     * 右侧 12 设计 dp 印章也不会被挤掉（[maxWidth] 已扣掉印章 + 间距）。
      */
-    private fun fitHeroMeta(maxWidth: Int) {
-        if (!::heroMeta.isInitialized || maxWidth <= 0) return
-        val text = heroMeta.text?.toString().orEmpty()
+    private fun fitHeroTitle(maxWidth: Int) {
+        if (!::heroTitle.isInitialized || maxWidth <= 0) return
+        val text = heroTitle.text?.toString().orEmpty()
         if (text.isEmpty()) return
-        if (heroMetaFitWidth == maxWidth && heroMetaFitText == text) return
-        heroMetaFitWidth = maxWidth
-        heroMetaFitText = text
-        var sp = HERO_META_SP
-        heroMeta.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiScale.sp(sp, 12f))
-        while (sp > HERO_META_MIN_SP && heroMeta.paint.measureText(text) > maxWidth) {
-            sp = (sp - 0.5f).coerceAtLeast(HERO_META_MIN_SP)
-            heroMeta.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiScale.sp(sp, 12f))
+        val key = "$text#$maxWidth"
+        if (titleFitKey == key) return
+        titleFitKey = key
+        var sp = HomeContent.heroTitleSp(text)
+        heroTitle.designTextSize(sp, HomeContent.HERO_TITLE_MIN_SP)
+        while (sp > HomeContent.HERO_TITLE_MIN_SP && heroTitleWidthPx(text) > maxWidth) {
+            sp = (sp - 0.5f).coerceAtLeast(HomeContent.HERO_TITLE_MIN_SP)
+            heroTitle.designTextSize(sp, HomeContent.HERO_TITLE_MIN_SP)
         }
     }
 
+    /** 菜名实际像素宽 = paint 实测 + 字距（(n−1) × letterSpacing × textSize）。 */
+    private fun heroTitleWidthPx(text: String): Float =
+        heroTitle.paint.measureText(text) +
+            (text.length - 1).coerceAtLeast(0) * HomeContent.HERO_TITLE_LETTER_SPACING * heroTitle.textSize
+
+    /** 按 [HomeContent.heroFacts] 重建事实条（数字 15 设计 sp/800 + 单位 10 设计 sp + 1px 分隔线；时长 / 热量暖橙）。 */
+    /** vc28 Hero 事实条：`难度 ★★★★ ｜ 1185 大卡 · 估算 ｜ 约 1 小时` —— 星朱砂、数字 16 设计 sp 粗体 t_1、其余无衬线 11 设计 sp t_3。 */
+    private fun rebuildHeroFacts(recipe: Recipe?) {
+        if (!::heroFactsRow.isInitialized) return
+        heroFactsRow.removeAllViews()
+        val f = if (recipe == null) null else HomeContent.heroFacts(recipe)
+        heroFacts = f
+        if (f == null) return
+        heroFactsRow.addView(factText("难度", HomeContent.HERO_FACT_TEXT_SP, R.color.t_3, bold = false))
+        heroFactsRow.addView(
+            textView(f.stars, HomeContent.HERO_STARS_SP, color(R.color.cinnabar), bold = true).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                includeFontPadding = false
+                maxLines = 1
+                letterSpacing = HomeContent.HERO_STARS_LETTER_SPACING
+            },
+            linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, left = HomeContent.HERO_FACT_GAP_DP),
+        )
+        f.calories?.let { c ->
+            heroFactsRow.addView(factDivider())
+            heroFactsRow.addView(factText(c, HomeContent.HERO_FACT_NUM_SP, R.color.t_1, bold = true))
+            heroFactsRow.addView(
+                factText(f.caloriesUnit, HomeContent.HERO_FACT_TEXT_SP, R.color.t_3, bold = false),
+                linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, left = 3f),
+            )
+        }
+        f.duration?.let { d ->
+            heroFactsRow.addView(factDivider())
+            heroFactsRow.addView(factText(d, HomeContent.HERO_FACT_TEXT_SP, R.color.t_3, bold = false))
+        }
+    }
+
+    /** 事实条文字（无衬线；数字可粗体）。 */
+    private fun factText(text: String, sp: Float, colorRes: Int, bold: Boolean): TextView =
+        textView(text, sp, color(colorRes), bold = bold).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            includeFontPadding = false
+            maxLines = 1
+        }
+
+    /** 事实条分隔线：1px × 11 设计 dp（rule_main），左右各 9 设计 dp。 */
+    private fun factDivider(): View = View(this).apply {
+        setBackgroundColor(color(R.color.rule_main))
+        layoutParams = LinearLayout.LayoutParams(TvRadii.hairlinePx(), dp(HomeContent.HERO_FACT_DIVIDER_H_DP)).apply {
+            leftMargin = dp(HomeContent.HERO_FACT_DIVIDER_SIDE_DP)
+            rightMargin = dp(HomeContent.HERO_FACT_DIVIDER_SIDE_DP)
+            gravity = Gravity.CENTER_VERTICAL
+        }
+    }
+    /** Hero 事实条自适应：三项合并超宽时只缩数字（15 → 最小 10.5 设计 sp，单位固定 10），三项都不截断。 */
     /** 空数据包时的 Hero 兜底：按钮禁用并给出明确文案（不留「点了没反应」的死按钮）。 */
     private fun bindEmptyHero() {
         currentHero = null
         heroTitle.text = "暂无菜谱"
-        heroMeta.text = ""
-        heroMetaFitText = ""
+        heroTitle.designTextSize(HomeContent.HERO_TITLE_SP, HomeContent.HERO_TITLE_MIN_SP)
+        titleFitKey = ""
+        rebuildHeroFacts(null)
         heroSummary.text = "当前数据包没有菜谱 · 可在设置里检查菜单更新"
-        heroCover.bind(
-            Recipe(id = "empty", name = "暂无菜谱"),
-            palettes ?: return,
-            full = true,
-        )
-        heroStartBtn.text = "暂无菜谱"
-        heroStartBtn.isEnabled = false
-        heroStartBtn.isFocusable = false
-        heroStartBtn.setOnClickListener(null)
+        heroDetailBtn.text = "暂无菜谱"
+        heroDetailBtn.isEnabled = false
+        heroDetailBtn.isFocusable = false
+        heroDetailBtn.setOnClickListener(null)
         heroShuffleBtn.isEnabled = false
         heroShuffleBtn.isFocusable = false
         heroShuffleBtn.setOnClickListener(null)
-        heroStartBtn.contentDescription = "暂无菜谱"
+        heroDetailBtn.contentDescription = "暂无菜谱"
         heroShuffleBtn.contentDescription = "暂无菜谱"
+        heroCover.bind(Recipe(id = "empty", name = "暂无菜谱"), palettes ?: return, full = true)
     }
 
-    /** 把首页纵向滚动回到顶部（Hero 完整可见）；焦点保持在触发控件（「换一道」/「开始做饭」）。 */
+    /** 把首页纵向滚动回到顶部（Hero 完整可见）；焦点保持在触发控件。 */
     private fun scrollHeroToTop() {
-        val scroll = homeScroll ?: return
-        scroll.post { scroll.scrollTo(0, 0) }
+        if (!::homeScroll.isInitialized) return
+        homeScroll.post { homeScroll.scrollTo(0, 0) }
     }
 
-    private fun focusHero() {
-        if (::heroStartBtn.isInitialized) {
-            heroStartBtn.requestFocus()
-            heroStartBtn.requestRectangleOnScreen(android.graphics.Rect(0, 0, heroStartBtn.width, heroStartBtn.height), true)
+    // ---------------------------------------------------------------- 第二区：一桌菜（3 张横向白卡）
+
+    /**
+     * 区块标题行（一桌菜）：暖橙竖条 + 标题 800 + 副标题弱文字 + 蒜头小插图 + 弹性空白 + 碗小插图 + 右侧药丸。
+     * 基线对齐：只有竖条 / 插图 / 药丸用 CENTER_VERTICAL，标题与副标题走 LinearLayout 默认基线对齐。
+     */
+    /**
+     * vc28 区块头（宋韵食帖 ⑤）：朱砂序号 壹/贰/叁…（serifBold 16 设计 dp）+ 0.5 设计 dp 竖杠（cinnabar_soft）
+     * + 标题 serifSemiBold 20 设计 dp（字距 1 设计 dp）+ 副标题无衬线 10.5 设计 dp + 细双线拉通（TvSurfaces.doubleRuleH）
+     * + 右侧小按钮（换一桌 / 清空 / 全部 N 道 ›；高 22 设计 dp、圆角 3、1px #D3C1A6）。
+     */
+    private fun sectionHead(ordinal: Int, title: String, sub: String?, trailing: View?): LinearLayout {
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            clipChildren = true
+            minimumHeight = dp(HomeContent.SECTION_HEAD_HEIGHT_DP)
+        }
+        head.addView(
+            textView(HomeContent.sectionOrdinal(ordinal), HomeContent.SECTION_ORD_SP, color(R.color.cinnabar), bold = true).apply {
+                typeface = Fonts.serifBold(this@MainActivity)
+                gravity = Gravity.CENTER_VERTICAL
+                maxLines = 1
+                TextMetrics.applySafeTitle(this)
+            },
+            linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT),
+        )
+        head.addView(
+            View(this).apply { setBackgroundColor(color(R.color.cinnabar_soft)) },
+            LinearLayout.LayoutParams(TvRadii.hairlinePx(), dp(HomeContent.SECTION_ORD_BAR_H_DP)).apply {
+                leftMargin = dp(HomeContent.SECTION_ORD_BAR_LEFT_DP)
+                rightMargin = dp(HomeContent.SECTION_ORD_BAR_RIGHT_DP)
+            },
+        )
+        head.addView(
+            textView(title, HomeContent.SECTION_TITLE_SP, color(R.color.t_1), bold = true).apply {
+                typeface = Fonts.serifSemiBold(this@MainActivity)
+                letterSpacing = HomeContent.SECTION_TITLE_LETTER_SPACING
+                gravity = Gravity.CENTER_VERTICAL
+                maxLines = 1
+                TextMetrics.applySafeTitle(this)
+            },
+            linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT),
+        )
+        if (!sub.isNullOrBlank()) {
+            head.addView(
+                textView(sub, HomeContent.SECTION_SUB_SP, color(R.color.t_3)).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    includeFontPadding = true
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                },
+                linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, left = HomeContent.SECTION_SUB_GAP_DP),
+            )
+        }
+        head.addView(
+            View(this).apply { background = TvSurfaces.doubleRuleH(this@MainActivity) },
+            LinearLayout.LayoutParams(0, dp(HomeContent.SECTION_RULE_H_DP)).apply {
+                weight = 1f
+                leftMargin = dp(HomeContent.SECTION_RULE_SIDE_DP)
+                rightMargin = dp(HomeContent.SECTION_RULE_SIDE_DP)
+                gravity = Gravity.CENTER_VERTICAL
+            },
+        )
+        if (trailing != null) {
+            head.addView(
+                trailing,
+                linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, height = dp(HomeContent.SECTION_MINI_HEIGHT_DP)),
+            )
+        }
+        return head
+    }
+
+    /** vc28 区块头右侧小按钮：半透明纸白 + 1px #D3C1A6 + 圆角 3 设计 dp；聚焦暖杏淡底 + 柔晕 + 3px 焦点环（不放大）。 */
+    private fun miniButton(text: String): TextView {
+        val bg = color(R.color.btn_small_bg)
+        val line = color(R.color.btn_small_line)
+        return textView(text, HomeContent.SECTION_MINI_SP, color(R.color.t_2)).apply {
+            gravity = Gravity.CENTER
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setDesignPadding(HomeContent.SECTION_MINI_PAD_H_DP, 0f, HomeContent.SECTION_MINI_PAD_H_DP, 0f)
+            background = FocusVisual.buttonStates(
+                context = this@MainActivity,
+                tier = FocusTier.SMALL,
+                radiusDesign = HomeContent.SECTION_MINI_RADIUS_DP,
+                normalBg = bg,
+                normalStroke = line,
+                focusedBg = color(R.color.paper_frame),
+            )
+            isClickable = true
+            isFocusable = true
+            isFocusableInTouchMode = false
         }
     }
 
-    // ---------------------------------------------------------------- 一桌菜 / 今晚菜单（第一行右）
+    /** 一桌菜 / 今晚菜单区块头（序号 壹）：标题 + 副标题 + 细双线 + 右侧动作（换一桌 / 清空）。 */
+    private fun buildTableHead(title: String, sub: String, trailing: View): LinearLayout =
+        sectionHead(0, title, sub, trailing)
 
+    /** 内容行区块头（序号 贰…陆）：标题 + 「N 道 · blurb」+ 细双线（无右侧全部按钮）。 */
+    private fun buildRowHead(scene: HomeScene, ordinal: Int, countLabel: String): LinearLayout =
+        sectionHead(ordinal, scene.title, "$countLabel ${HomeContent.sceneBlurb(scene.blurb)}", null)
     /** 自动搭配：首次（或换一桌 force=true）按 hero 排除当前 Hero；「换一道」不影响已选好的一桌。 */
     private fun ensureAutoCombo(force: Boolean = false): TableCombo {
         if (!force && autoCombo.size > 0) return autoCombo
         autoCombo = TableComboPicker.pick(
-            recipes = repo.allRecipes(),
+            recipes = repo.homeRecipes(),
             excludeUid = currentHero?.uid,
             previous = autoCombo.takeIf { it.size > 0 },
         )
@@ -727,101 +1120,223 @@ class MainActivity : TvActivity() {
         val paletteMap = palettes ?: return
         tableHost.removeAllViews()
         tableItemViews.clear()
+        tableCoverViews.clear()
         tableActionView = null
 
         val uids = store.tonightMenuUids()
         val tonight = uids.isNotEmpty()
         val modeFlag = if (tonight) 1 else 0
 
-        val head = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        head.addView(textView(HomeContent.tableTitle(modeFlag), 15.5f, color(R.color.on_surface), bold = true))
-        head.addView(
-            textView(HomeContent.tableSubtitle(modeFlag), 10.5f, color(R.color.on_surface_variant)),
-            linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, left = 4f),
-        )
-        head.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        // 区块头（壹 | 一桌菜 · {早饭/午饭/今晚}搭配 · 一荤一素一汤，刚刚好 —— 换一桌 / 清空；vc32 G-15a 按时段）
         val actionLabel = if (tonight) HomeContent.TONIGHT_CLEAR_LABEL else HomeContent.TABLE_REPLACE_LABEL
-        val action = buildSmallPill(actionLabel, "table-action")
-        action.contentDescription = actionLabel
-        action.setOnClickListener {
-            if (tonight) {
-                confirmClearTonight()
-            } else {
-                ensureAutoCombo(force = true)
-                renderTable()
-                wireFocus()
-                tableActionView?.requestFocus()
+        tableActionLabel = actionLabel
+        val action = miniButton(actionLabel).apply {
+            id = View.generateViewId()
+            contentDescription = actionLabel
+            setOnClickListener {
+                if (tonight) {
+                    confirmClearTonight()
+                } else {
+                    ensureAutoCombo(force = true)
+                    renderTable()
+                    wireFocus()
+                    tableActionView?.requestFocus()
+                    updateHint(HomeContent.FOCUS_TAG_TABLE_ACTION)
+                }
             }
         }
         tableActionView = action
-        head.addView(action, linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, height = dp(17f)))
-        tableHost.addView(head, linearParams(height = dp(17f)))
+        tableHost.addView(
+            buildTableHead(
+                title = HomeContent.tableTitle(modeFlag),
+                sub = HomeContent.tableSubtitle(modeFlag, currentHour()),
+                trailing = action,
+            ),
+            linearParams(height = ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                val trim = dp(HomeContent.SECTION_HEAD_TRIM_V_DP)
+                topMargin = -trim
+                bottomMargin = -trim
+            },
+        )
 
         val dishes: List<TableDish> = if (tonight) {
-            HomeContent.tonightDishes(repo.recipesByUids(uids))
+            HomeContent.tonightDishes(repo.homeRecipesByUids(uids))
         } else {
             ensureAutoCombo().dishes
         }.take(HomeContent.TONIGHT_MENU_VISIBLE)
 
-        val grid = LinearLayout(this).apply {
+        if (dishes.isEmpty()) {
+            // 空数据包 / 无搭配：一张同高的占位纸卡
+            val empty = TextView(this).apply {
+                text = HomeContent.TABLE_EMPTY_TEXT
+                setTextColor(color(R.color.t_3))
+                designTextSize(HomeContent.TABLE_SUB_SP, 10f)
+                gravity = Gravity.CENTER_VERTICAL
+                setDesignPadding(HomeContent.TABLE_CARD_PAD_H_DP, 0f, HomeContent.TABLE_CARD_PAD_H_DP, 0f)
+                background = TvSurfaces.card(this@MainActivity, HomeContent.TABLE_CARD_RADIUS_DP)
+            }
+            tableHost.addView(
+                empty,
+                linearParams(height = dp(HomeContent.TABLE_CARD_HEIGHT_DP), top = HomeContent.TABLE_ROW_TOP_DP),
+            )
+            return
+        }
+
+        // 一排 3 张横向纸卡：等宽（weight 1 等分 880 − 间距 14×2）、高 52 设计 dp、圆角 4
+        val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            clipChildren = false
+            clipChildren = true
+            clipToPadding = false
         }
         for (index in 0 until HomeContent.TONIGHT_MENU_VISIBLE) {
-            val marginLeft = if (index == 0) 0f else 7f
+            val marginLeft = if (index == 0) 0f else HomeContent.TABLE_ROW_GAP_DP
             val dish = dishes.getOrNull(index)
             if (dish == null) {
-                grid.addView(View(this), linearParams(width = 0, left = marginLeft).apply { weight = 1f })
+                row.addView(
+                    View(this),
+                    linearParams(width = 0, height = dp(HomeContent.TABLE_CARD_HEIGHT_DP), left = marginLeft)
+                        .apply { weight = 1f },
+                )
                 continue
             }
-            val focusTag = "table:$index"
-            val item = FocusableCardView(this, cornerRadiusDesign = 8f, focusedScale = 1.03f).apply {
-                background = Shapes.roundRect(Color.TRANSPARENT, UiScale.dpf(8f))
-                orientation = LinearLayout.VERTICAL
+            val card = FocusableCardView(
+                this,
+                cornerRadiusDesign = HomeContent.TABLE_CARD_RADIUS_DP,
+                focusedScale = TvRadii.FOCUS_SCALE,
+            ).apply {
+                id = View.generateViewId()
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
                 clipChildren = true
-                setDesignPadding(1.5f, 1.5f, 1.5f, 1.5f)
-                tag = focusTag
+                clipToPadding = false
+                background = TvSurfaces.card(this@MainActivity, HomeContent.TABLE_CARD_RADIUS_DP)
+                setDesignPadding(
+                    HomeContent.TABLE_CARD_PAD_H_DP,
+                    HomeContent.TABLE_CARD_PAD_V_DP,
+                    HomeContent.TABLE_CARD_PAD_H_DP,
+                    HomeContent.TABLE_CARD_PAD_V_DP,
+                )
                 contentDescription = "${dish.recipe.name}，${HomeContent.tableItemSub(dish.label, dish.recipe.estimatedMinutes)}"
-                onFocusChanged = { focused -> if (focused) lastFocusTag = focusTag }
                 setOnClickListener { openDetail(dish.recipe) }
             }
-            val cover = RecipeCoverView(this, cornerRadiusDesign = 7.5f).apply {
-                bind(dish.recipe, paletteMap, full = false)
+            // 缩略图 70×40 圆角 2.5 设计 dp + 1px rule_weak；图 480×270 缩略图按显示尺寸 override（140×80px）
+            val thumb = FrameLayout(this).apply {
+                background = Shapes.roundRect(
+                    color(R.color.paper_frame),
+                    UiScale.dpf(HomeContent.TABLE_COVER_RADIUS_DP),
+                    color(R.color.rule_weak),
+                    TvRadii.hairlinePx(),
+                )
+                clipChildren = true
+                clipToPadding = true
             }
-            item.addView(cover, linearParams(height = dp(52f)))
-            val name = textView(dish.recipe.name, 11.5f, color(R.color.on_surface), bold = true).apply {
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
+            val cover = RecipeCoverView(this, cornerRadiusDesign = HomeContent.TABLE_COVER_RADIUS_DP).apply {
+                bind(
+                    dish.recipe,
+                    paletteMap,
+                    full = false,
+                    targetWidthPx = dp(HomeContent.TABLE_COVER_WIDTH_DP),
+                    targetHeightPx = dp(HomeContent.TABLE_COVER_HEIGHT_DP),
+                    deferImage = deferCovers,
+                )
+            }
+            tableCoverViews.add(cover)
+            thumb.addView(cover, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            card.addView(
+                thumb,
+                LinearLayout.LayoutParams(dp(HomeContent.TABLE_COVER_WIDTH_DP), dp(HomeContent.TABLE_COVER_HEIGHT_DP)),
+            )
+            // 右端水彩分类图标（42 设计 dp；荤 huncai / 素 sucai / 汤 tangzhou；非焦点、无障碍隐藏）
+            val iconRes = when (HomeContent.tableIconKey(dish.label)) {
+                "huncai" -> R.drawable.ic_cat_huncai
+                "sucai" -> R.drawable.ic_cat_sucai
+                "tangzhou" -> R.drawable.ic_cat_tangzhou
+                else -> 0
+            }
+            // 信息列：菜名（Noto Serif SC 600 15 设计 dp，长名自动缩号；单行 END 兜底）+ [朱砂细框标签 荤/素/汤 + 时间 10]
+            val info = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                clipChildren = false
+                clipToPadding = true
+            }
+            info.addView(
+                textView(dish.recipe.name, HomeContent.TABLE_NAME_SP, color(R.color.t_1), bold = true).apply {
+                    typeface = Fonts.serifSemiBold(this@MainActivity)
+                    letterSpacing = HomeContent.TABLE_NAME_LETTER_SPACING
+                    maxLines = HomeContent.TABLE_NAME_LINES
+                    ellipsize = TextUtils.TruncateAt.END
+                    // vc29：一桌菜卡名可用宽 139（有水彩图标）→ 9–10 字长名缩号到 13~14.5 设计 sp 完整显示，不出「…」
+                    designTextSize(
+                        HomeContent.cardNameSp(
+                            dish.recipe.name,
+                            HomeContent.tableNameWidthDp(iconRes != 0),
+                            HomeContent.TABLE_NAME_SP,
+                            12f,
+                            HomeContent.TABLE_NAME_LETTER_SPACING,
+                        ),
+                        12f,
+                    )
+                },
+                linearParams(width = ViewGroup.LayoutParams.MATCH_PARENT),
+            )
+            val meta = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
+                clipChildren = false
+                clipToPadding = true
             }
-            item.addView(name, linearParams(height = dp(17f), top = 4f))
-            val sub = textView(
-                HomeContent.tableItemSub(dish.label, dish.recipe.estimatedMinutes),
-                9.5f,
-                color(R.color.on_surface_variant),
-            ).apply {
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-                gravity = Gravity.CENTER_VERTICAL
+            meta.addView(
+                textView(dish.label, HomeContent.TABLE_TAG_SP, color(R.color.cinnabar), bold = true).apply {
+                    gravity = Gravity.CENTER
+                    background = TvSurfaces.chipTag(this@MainActivity)
+                    setDesignPadding(
+                        HomeContent.TABLE_TAG_PAD_H_DP,
+                        HomeContent.TABLE_TAG_PAD_V_DP,
+                        HomeContent.TABLE_TAG_PAD_H_DP,
+                        HomeContent.TABLE_TAG_PAD_V_DP,
+                    )
+                },
+                linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, height = ViewGroup.LayoutParams.WRAP_CONTENT),
+            )
+            val timeText = HomeContent.tableTimeLabel(dish.recipe.estimatedMinutes)
+            if (timeText.isNotEmpty()) {
+                meta.addView(
+                    textView(timeText, HomeContent.TABLE_SUB_SP, color(R.color.t_3)).apply { maxLines = 1 },
+                    linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, left = HomeContent.TABLE_TAG_GAP_DP),
+                )
             }
-            item.addView(sub, linearParams(height = dp(14f), top = 1.5f))
-            grid.addView(item, linearParams(width = 0, left = marginLeft).apply { weight = 1f })
-            tableItemViews.add(item)
+            info.addView(meta, linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, top = HomeContent.TABLE_NAME_TOP_DP))
+            card.addView(
+                info,
+                linearParams(width = 0, left = HomeContent.TABLE_COVER_GAP_DP).apply { weight = 1f },
+            )
+            if (iconRes != 0) {
+                card.addView(
+                    ImageView(this).apply {
+                        setImageResource(iconRes)
+                        scaleType = ImageView.ScaleType.FIT_CENTER
+                        isFocusable = false
+                        isFocusableInTouchMode = false
+                        isClickable = false
+                        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                        contentDescription = null
+                    },
+                    linearParams(
+                        width = dp(HomeContent.TABLE_ICON_SIZE_DP),
+                        height = dp(HomeContent.TABLE_ICON_SIZE_DP),
+                        left = HomeContent.TABLE_TAG_GAP_DP,
+                    ),
+                )
+            }
+            row.addView(
+                card,
+                linearParams(width = 0, height = dp(HomeContent.TABLE_CARD_HEIGHT_DP), left = marginLeft)
+                    .apply { weight = 1f },
+            )
+            tableItemViews.add(card)
         }
-        tableHost.addView(grid, linearParams(top = 8f))
-
-        val foot = if (tonight) HomeContent.tonightFoot(uids.size) else HomeContent.tableFoot(dishes.map { it.label })
-        tableHost.addView(View(this), linearParams(height = 0).apply { weight = 1f })
-        val footView = textView(foot, 10f, color(R.color.text_tertiary)).apply {
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-        }
-        tableHost.addView(footView, linearParams(height = dp(13f)))
+        tableHost.addView(row, linearParams(top = HomeContent.TABLE_ROW_TOP_DP))
     }
-
     private fun confirmClearTonight() {
         TvConfirmDialog(
             context = this,
@@ -832,393 +1347,686 @@ class MainActivity : TvActivity() {
                 store.clearTonightMenu()
                 renderTable()
                 wireFocus()
+                root.post { if (currentFocus == null) focusHomeDefault() }
                 toast("已清空今晚菜单")
             },
         ).show()
     }
 
-    /** 小的描边药丸（「换一桌」/「清空」）：未聚焦透明底 + 暖白 10% 细线；聚焦 ring 外环 + 轻放大。 */
-    private fun buildSmallPill(label: String, tag: String): TextView {
-        val v = textView(label, 9.5f, color(R.color.on_surface), bold = true).apply {
-            gravity = Gravity.CENTER
-            setDesignPadding(8f, 0f, 8f, 0f)
-            background = Shapes.stateList(
-                Shapes.STATE_PRESSED to Shapes.roundRect(color(R.color.surface_focus), UiScale.dpf(999f), color(R.color.ring), dp(1f).coerceAtLeast(1)),
-                Shapes.STATE_FOCUSED to Shapes.layer(
-                    Shapes.roundRect(color(R.color.surface_focus), UiScale.dpf(999f)),
-                    Shapes.roundRect(Color.TRANSPARENT, UiScale.dpf(999f), color(R.color.ring), dp(1.5f).coerceAtLeast(2)),
-                ),
-                Shapes.STATE_DEFAULT to Shapes.roundRect(
-                    Color.TRANSPARENT,
-                    UiScale.dpf(999f),
-                    color(R.color.card_line),
-                    dp(0.5f).coerceAtLeast(1),
-                ),
-            )
-            isClickable = true
+    // ---------------------------------------------------------------- 第三区：按场景找（5 个菜谱内容行）
+
+    /**
+     * 按场景找（5 个内容行）容器：vc30 首屏只同步构建第 1 行（「30 分钟内」），
+     * 其余 4 行由首帧后逐帧调用的 [appendNextSceneRow] 补齐（每帧 1 行，冷启动首屏不等全部 50 张卡）。
+     */
+    private fun buildSceneRows(): LinearLayout {
+        val host = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = true
+            clipToPadding = false
         }
-        v.tag = tag
-        v.installFocusScale(1.04f) { focused -> if (focused) lastFocusTag = tag }
-        return v
+        val paletteMap = palettes ?: return host
+        dishCardCover.clear()
+        dishCardRecipe.clear()
+        boundDishCards.clear()
+        dishCardViews.clear()
+        dishStops.clear()
+        dishRowNeighbors.clear()
+        sceneRowsHost = host
+        sceneRowPalette = paletteMap
+        sceneRowIndex = 0
+        // vc32 G-09：一次算好 5 行的展示菜（跨行去重 + 按日期确定性轮换；同一天结果稳定、次日变化）
+        sceneRowPlan = HomeContent.sceneRowRecipes(repo.homeRecipes(), todayKey())
+        appendNextSceneRow()
+        return host
     }
 
-    // ---------------------------------------------------------------- 第二行：继续做饭 + 今日小技巧
-
-    private fun renderRow2() {
-        if (!::row2Host.isInitialized) return
-        val paletteMap = palettes ?: return
-        row2Host.removeAllViews()
-        continueViews.clear()
-        tipCardView = null
-
-        val progress = store.inProgressRecents()
-            .mapNotNull { entry -> repo.recipeByUid(entry.uid)?.let { recipe -> recipe to entry } }
-            .take(MAX_CONTINUE_CARDS)
-        if (progress.isNotEmpty()) {
-            row2Host.addView(
-                buildContinueSection(progress, paletteMap),
-                LinearLayout.LayoutParams(0, dp(ROW2_HEIGHT_DP), 1f),
-            )
-            row2Host.addView(View(this), LinearLayout.LayoutParams(dp(COL_GAP_DP), 1))
-        } else {
-            // 无做饭进度：整行左侧隐藏，不空占位（小技巧卡仍贴右）
-            row2Host.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-        }
-        val tipCard = buildTipCard(paletteMap)
-        row2Host.addView(tipCard, LinearLayout.LayoutParams(dp(SIDE_CARD_WIDTH_DP), dp(ROW2_HEIGHT_DP)))
-    }
-
-    private fun buildContinueSection(
-        progress: List<Pair<Recipe, RecentEntry>>,
-        paletteMap: PlaceholderPaletteMap,
-    ): LinearLayout {
+    /**
+     * vc30：构建下一个场景内容行（区块头 + 一排最多 10 张卡 + 行内横向滚动懒绑）。
+     * @return 是否还有后续场景行待构建（false = 5 行已全部构完 / 无调色板）
+     */
+    private fun appendNextSceneRow(): Boolean {
+        val host = sceneRowsHost ?: return false
+        val paletteMap = sceneRowPalette ?: return false
+        val scenes = HomeContent.scenes()
+        val sceneIndex = sceneRowIndex
+        if (sceneIndex >= scenes.size) return false
+        val scene = scenes[sceneIndex]
+        sceneRowIndex = sceneIndex + 1
+        val all = repo.homeRecipes()
+        val allMatches = HomeContent.sceneRecipes(all, scene)
+        // vc32 G-09：用跨行去重 + 日期轮换后的行数据（去重后不够 10 张时按实际张数排卡，仍保证一屏 ≥ 5 张不空卡）
+        val recipes = sceneRowPlan.getOrNull(sceneIndex) ?: allMatches.take(HomeContent.DISH_ROW_MAX_ITEMS)
         val section = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            clipChildren = false
-        }
-        val head = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        head.addView(textView("继续做饭", 15.5f, color(R.color.on_surface), bold = true))
-        head.addView(
-            textView("${progress.size} 道", 10.5f, color(R.color.on_surface_variant)),
-            linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, left = 6f),
-        )
-        section.addView(head, linearParams(height = dp(17f)))
-
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            clipChildren = false
-        }
-        for (index in 0 until MAX_CONTINUE_CARDS) {
-            val marginLeft = if (index == 0) 0f else 8f
-            val pair = progress.getOrNull(index)
-            if (pair == null) {
-                row.addView(View(this), linearParams(width = 0, left = marginLeft).apply { weight = 1f })
-                continue
-            }
-            val (recipe, entry) = pair
-            val focusTag = "continue:${recipe.uid}"
-            val percent = entry.percent ?: 0
-            val card = FocusableCardView(this, cornerRadiusDesign = 9.5f, focusedScale = 1.03f).apply {
-                background = Shapes.roundRect(Color.TRANSPARENT, UiScale.dpf(9.5f))
-                orientation = LinearLayout.VERTICAL
-                clipChildren = true
-                tag = focusTag
-                contentDescription = "${recipe.name}，步骤 ${entry.stepNumber} / ${entry.stepTotal} · ${percent}%"
-                onFocusChanged = { focused -> if (focused) lastFocusTag = focusTag }
-                setOnClickListener { startActivity(CookActivity.intent(this@MainActivity, recipe.id, resume = true)) }
-                setOnLongClickListener {
-                    toggleFavorite(recipe)
-                    true
-                }
-            }
-            val cover = RecipeCoverView(this, cornerRadiusDesign = 9.5f).apply {
-                bind(recipe, paletteMap, full = false)
-            }
-            card.addView(cover, linearParams(height = dp(80f)))
-            val title = textView(recipe.name, 13f, color(R.color.on_surface), bold = true).apply {
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-                gravity = Gravity.CENTER_VERTICAL
-            }
-            card.addView(title, linearParams(height = dp(17f), top = 5f))
-            val meta = textView(
-                "步骤 ${entry.stepNumber} / ${entry.stepTotal} · ${percent}%",
-                10f,
-                color(R.color.on_surface_variant),
-            ).apply {
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-                gravity = Gravity.CENTER_VERTICAL
-            }
-            card.addView(meta, linearParams(height = dp(13f), top = 1.5f))
-            val bar = TvProgressBar(this).apply { setPercent(percent) }
-            card.addView(bar, linearParams(height = dp(2.5f), top = 4f))
-            row.addView(card, linearParams(width = 0, left = marginLeft).apply { weight = 1f })
-            continueViews.add(card)
-        }
-        section.addView(row, linearParams(top = 5f))
-        return section
-    }
-
-    private fun buildTipCard(paletteMap: PlaceholderPaletteMap): View {
-        val tip = TipOfDay.pickToday(repo.tips())
-        val card = FocusableCardView(this, cornerRadiusDesign = 13f, focusedScale = 1.02f).apply {
-            background = TvSurfaces.tip(this@MainActivity, 13f)
-            orientation = LinearLayout.VERTICAL
+            // vc26：取消放大后 section 无溢出子项 → 恢复裁剪（行与标题不许越出本区 40..920）
             clipChildren = true
-            setDesignPadding(14f, 12f, 14f, 10f)
-            tag = "tip"
+            clipToPadding = false
         }
-        if (tip == null) {
-            // 数据包不带 tips：显示占位文案且不参与焦点链（tipCardView 保持 null）
-            card.addView(textView("暂无小技巧", 12f, color(R.color.on_surface_variant)))
-            card.isFocusable = false
-            card.isClickable = false
-            return card
-        }
-        tipCardView = card
-        card.onFocusChanged = { focused -> if (focused) lastFocusTag = "tip" }
-        card.contentDescription = "今日小技巧：${tip.title}"
-        card.setOnClickListener { startActivity(TipActivity.intent(this, tip.id)) }
-
-        val kicker = textView(HomeContent.tipKicker(tip.readMinutes), 10.5f, color(R.color.on_surface_variant)).apply { maxLines = 1 }
-        card.addView(kicker, linearParams(height = dp(14f)))
-        val title = textView(TipFormatter.cleanInline(tip.title), 16f, color(R.color.on_surface), bold = true).apply {
-            maxLines = 2
-            ellipsize = TextUtils.TruncateAt.END
-            setLineSpacing(dp(1f).toFloat(), 1.2f)
-        }
-        card.addView(title, linearParams(top = 3f))
-        val summary = textView(HomeContent.tipSummary(tip), 11f, color(R.color.on_surface_variant)).apply {
-            maxLines = 2
-            ellipsize = TextUtils.TruncateAt.END
-            setLineSpacing(dp(1f).toFloat(), 1.35f)
-        }
-        card.addView(summary, linearParams(top = 3f))
-        card.addView(View(this), linearParams(height = 0).apply { weight = 1f })
-        // 「查看技巧 ›」：卡片整体可聚焦（进入阅读页），按钮只作视觉引导，不单独抢焦点
-        val more = textView("查看技巧 ›", 11f, color(R.color.on_surface), bold = true).apply {
-            gravity = Gravity.CENTER
-            setDesignPadding(11f, 0f, 11f, 0f)
-            background = Shapes.roundRect(
-                color(R.color.btn_ghost_bg),
-                UiScale.dpf(999f),
-                color(R.color.btn_ghost_line),
-                dp(0.5f).coerceAtLeast(1),
-            )
-            isFocusable = false
-            isClickable = false
-        }
-        card.addView(more, linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, height = dp(25f)))
-        return card
-    }
-
-    // ---------------------------------------------------------------- 第三行：按场景找
-
-    private fun buildRow3(): LinearLayout {
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            clipChildren = false
-        }
-        val head = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        head.addView(textView("按场景找", 15.5f, color(R.color.on_surface), bold = true))
-        head.addView(
-            textView("换个心情，换一桌菜", 10.5f, color(R.color.on_surface_variant)),
-            linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, left = 6.5f),
+        section.addView(
+            buildRowHead(
+                scene = scene,
+                ordinal = sceneIndex + 1,
+                countLabel = HomeContent.sceneCountLabel(allMatches.size),
+            ),
+            linearParams(height = ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                val trim = dp(HomeContent.SECTION_HEAD_TRIM_V_DP)
+                topMargin = -trim
+                bottomMargin = -trim
+            },
         )
-        row.addView(head, linearParams(height = dp(17f)))
-
-        scenesRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            clipChildren = false
+        // 行内横向滚动：一屏正好等宽铺满 5 张卡（卡宽 168.8 + 间距 9 = 880），左右键移动时该行自动滚动。
+        // vc21b 取消放大 + vc26 恢复裁剪：hsv 走正常边距（左右 0，随 homeContent 的 40 设计 dp page inset；上下 3 设计 dp 呼吸位），
+        // **clipChildren = true**（裁在内容盒 40..920：行内卡片与文字不再越出本行画到相邻行 / 顶栏下；首卡无放大、环内探在卡内 → 不会被裁）。
+        val rowPadV = dp(HomeContent.DISH_ROW_PAD_V_DP)
+        val hsv = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            isFocusable = false
+            isFocusableInTouchMode = false
+            clipToPadding = false
+            clipChildren = true
+            setPadding(0, rowPadV, 0, rowPadV)
         }
-        sceneViews.clear()
-        HomeContent.scenes().forEachIndexed { index, scene ->
-            val card = buildSceneCard(scene)
-            scenesRow.addView(
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            clipChildren = true
+            clipToPadding = false
+        }
+        val rowCards = ArrayList<View>()
+        recipes.forEachIndexed { index, recipe ->
+            val tag = HomeContent.dishTag(scene.key, index)
+            val card = buildDishCard(recipe, paletteMap)
+            row.addView(
                 card,
                 linearParams(
-                    width = 0,
-                    height = dp(SCENE_HEIGHT_DP),
-                    left = if (index == 0) 0f else 7f,
-                ).apply { weight = 1f },
+                    width = dp(HomeContent.DISH_CARD_WIDTH_DP),
+                    height = ViewGroup.LayoutParams.WRAP_CONTENT,
+                    left = if (index == 0) 0f else HomeContent.DISH_ROW_GAP_DP,
+                ),
             )
-            sceneViews.add(card)
+            rowCards.add(card)
+            dishCardViews.add(card)
+            dishStops.add(card to tag)
+            // vc19 P1-2 分批加载：首帧只绑每行前 5 张（一屏可见），第 6–10 张等行滚动 / 聚焦时再绑
+            if (HomeContent.shouldPreloadDish(index)) bindDishCard(card)
         }
-        row.addView(scenesRow, linearParams(top = 5f))
-        return row
+        rowCards.forEachIndexed { index, card ->
+            dishRowNeighbors[card] = Pair(rowCards.getOrNull(index - 1), rowCards.getOrNull(index + 1))
+        }
+        // 行内横向滚动 → 懒绑新进入视口的卡（含 +1 张预取）
+        hsv.setOnScrollChangeListener { _, scrollX, _, _, _ ->
+            val upTo = HomeContent.dishRowBindUpTo(scrollX / UiScale.dpf(1f))
+            for (i in 0 until minOf(upTo, rowCards.size)) bindDishCard(rowCards[i])
+        }
+        hsv.addView(
+            row,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+        section.addView(hsv, linearParams(top = HomeContent.DISH_ROW_TOP_DP))
+        host.addView(section, linearParams(top = HomeContent.SECTION_GAP_DP))
+        return sceneRowIndex < scenes.size
     }
 
-    private fun buildSceneCard(scene: HomeScene): FocusableCardView {
-        val focusTag = "scene:${scene.key}"
-        val card = FocusableCardView(this, cornerRadiusDesign = 9.5f, focusedScale = 1.03f).apply {
-            background = TvSurfaces.soft(this@MainActivity, 9.5f)
+    /**
+     * 懒绑一张内容行菜品卡的封面（P1-2 分批加载）：只绑一次；按显示尺寸 override（338×172px）解 480×270 缩略图。
+     * 第 1–5 张在 build 时绑；第 6–10 张在行滚动 / 聚焦到该卡（或其相邻卡）时再绑。
+     */
+    private fun bindDishCard(card: View) {
+        if (!boundDishCards.add(card)) return
+        val cover = dishCardCover[card] ?: return
+        val recipe = dishCardRecipe[card] ?: return
+        val paletteMap = palettes ?: return
+        cover.bind(
+            recipe,
+            paletteMap,
+            full = false,
+            targetWidthPx = dp(HomeContent.DISH_CARD_WIDTH_DP),
+            targetHeightPx = dp(HomeContent.DISH_COVER_HEIGHT_DP),
+            deferImage = deferCovers,
+        )
+    }
+
+    /** 聚焦 / 移动焦点前：绑定该菜品卡（懒绑）以及行内左右相邻卡（预取）。 */
+    private fun bindDishCardNeighborhood(card: View?) {
+        if (card == null || !dishCardRecipe.containsKey(card)) return
+        bindDishCard(card)
+        dishRowNeighbors[card]?.let { (left, right) ->
+            left?.let { bindDishCard(it) }
+            right?.let { bindDishCard(it) }
+        }
+    }
+
+    /** 一张内容行菜品卡：16:9 横图（高 86 设计 dp，圆角 8）+ 菜名 11 设计 sp + `约 X 分钟 · 难度 ★★` 9 设计 sp。 */
+    /**
+     * vc28 网格卡（宋韵食帖）：封面 16:9 高 84 设计 dp（圆角 3、1px rule_card + 轻阴影）+ 下方**无卡底**：
+     * 菜名 Noto Serif SC 600 15 设计 dp（单行截断）+ meta 无衬线 10 设计 dp（难度星朱砂）。
+     * 文字左右 9 / 底 9 设计 dp：焦点环（内探 5）不压字。
+     */
+    private fun buildDishCard(recipe: Recipe, paletteMap: PlaceholderPaletteMap): View {
+        val card = FocusableCardView(
+            this,
+            cornerRadiusDesign = HomeContent.DISH_CARD_RADIUS_DP,
+            focusedScale = TvRadii.FOCUS_SCALE,
+        ).apply {
+            id = View.generateViewId()
             orientation = LinearLayout.VERTICAL
             clipChildren = true
-            setDesignPadding(10.5f, 8.5f, 10.5f, 8.5f)
-            tag = focusTag
-            contentDescription = "${scene.title}，${scene.subtitle}"
-            onFocusChanged = { focused -> if (focused) lastFocusTag = focusTag }
-            setOnClickListener { onSceneClick(scene) }
+            clipToPadding = false
+            isClickable = true
+            contentDescription = "${recipe.name}，${HomeContent.dishMeta(recipe)}"
+            setDesignPadding(0f, 0f, 0f, HomeContent.DISH_CARD_PAD_BOTTOM_DP)
+            setOnClickListener { openDetail(recipe) }
         }
-        card.addView(textView(scene.title, 13f, color(R.color.on_surface), bold = true).apply { maxLines = 1 })
-        card.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
-        card.addView(textView(scene.subtitle, 9.5f, color(R.color.on_surface_variant)).apply { maxLines = 1 })
+        val coverFrame = FrameLayout(this).apply {
+            background = TvSurfaces.card(this@MainActivity, HomeContent.DISH_COVER_RADIUS_DP)
+            clipChildren = true
+            clipToPadding = true
+        }
+        val cover = RecipeCoverView(this, cornerRadiusDesign = HomeContent.DISH_COVER_RADIUS_DP)
+        dishCardCover[card] = cover
+        dishCardRecipe[card] = recipe
+        coverFrame.addView(cover, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        card.addView(coverFrame, linearParams(height = dp(HomeContent.DISH_COVER_HEIGHT_DP)))
+        val textPadH = HomeContent.DISH_TEXT_PAD_H_DP
+        card.addView(
+            textView(recipe.name, HomeContent.DISH_NAME_SP, color(R.color.t_1), bold = true).apply {
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                typeface = Fonts.serifSemiBold(this@MainActivity)
+                letterSpacing = HomeContent.DISH_NAME_LETTER_SPACING
+                // vc29：9–10 字长名自动缩号（15 → 最小 12 设计 sp）完整显示，不出现「…」半截；仍超宽才 END 兜底
+                designTextSize(
+                    HomeContent.cardNameSp(
+                        recipe.name,
+                        HomeContent.DISH_TEXT_WIDTH_DP,
+                        HomeContent.DISH_NAME_SP,
+                        12f,
+                        HomeContent.DISH_NAME_LETTER_SPACING,
+                    ),
+                    12f,
+                )
+                TextMetrics.applySafeTitle(this)
+                setDesignPadding(textPadH, 0f, textPadH, 0f)
+            },
+            linearParams(width = ViewGroup.LayoutParams.MATCH_PARENT).apply {
+                topMargin = -dp(-HomeContent.DISH_NAME_TOP_DP)
+            },
+        )
+        // vc29：meta 用紧凑式（长时长「约 2 小时 30 分钟」→「约 150 分钟」），10 设计 sp 全部放得进 147.2 不截断
+        val metaText = HomeContent.dishMeta(recipe)
+        card.addView(
+            textView(metaText, HomeContent.DISH_SUB_SP, color(R.color.t_3)).apply {
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                // vc32 G-03：难度星全部染朱砂（公共助手 MetaStars.tintStars，每颗 ★ 独立 span → N 颗全着色，不再前灰后红）
+                setText(MetaStars.tintStars(this@MainActivity, metaText))
+                setDesignPadding(textPadH, 0f, textPadH, 0f)
+            },
+            linearParams(width = ViewGroup.LayoutParams.MATCH_PARENT).apply {
+                topMargin = -dp(-HomeContent.DISH_SUB_TOP_DP)
+            },
+        )
         return card
-    }
-
-    private fun onSceneClick(scene: HomeScene) {
-        when {
-            scene.opensTableDialog -> showTableDialog()
-            scene.filter != null -> startActivity(CatalogActivity.intent(this, scene.categoryKey, scene.filter))
-            else -> startActivity(CatalogActivity.intent(this, scene.categoryKey))
-        }
-    }
-
-    /** 「一桌菜」弹层：自动搭配 / 今晚菜单两种模式共用（只复用 TableComboPicker，不新增频道）。 */
-    private fun showTableDialog() {
-        val paletteMap = palettes ?: return
-        val uids = store.tonightMenuUids()
-        val tonight = uids.isNotEmpty()
-        val dishes: List<TableDish> = if (tonight) {
-            HomeContent.tonightDishes(repo.recipesByUids(uids))
-        } else {
-            ensureAutoCombo().dishes
-        }
-        HomeTableDialog(
-            context = this,
-            dishes = dishes,
-            tonightMode = tonight,
-            totalSelected = if (tonight) uids.size else dishes.size,
-            palettes = paletteMap,
-            onReplace = if (tonight) null else {
-                {
-                    ensureAutoCombo(force = true)
-                    renderTable()
-                    autoCombo.dishes
-                }
-            },
-            onClear = if (tonight) {
-                {
-                    store.clearTonightMenu()
-                    renderTable()
-                    wireFocus()
-                    toast("已清空今晚菜单")
-                }
-            } else {
-                null
-            },
-            onOpen = { recipe -> openDetail(recipe) },
-        ).show()
     }
 
     private fun openDetail(recipe: Recipe) {
         startActivity(DetailActivity.intent(this, recipe.id))
     }
 
-    private fun toggleFavorite(recipe: Recipe) {
-        val nowFavorite = store.toggleFavorite(recipe.uid)
-        toast(if (nowFavorite) "已收藏：${recipe.name}" else "已取消收藏：${recipe.name}")
-    }
+    // ---------------------------------------------------------------- 第四区：今日小技巧（低高度一条入口）
 
-    // ---------------------------------------------------------------- 焦点链
-
-    /**
-     * 首页焦点链（每次渲染后重新接线，保证「每个方向都有确定落点」，不会跳到屏幕外的历史控件）：
-     * 顶栏搜索 → Hero（开始做饭 / 换一道）→ 一桌菜（换一桌 / 清空 + 3 道菜）→ 继续做饭（最多 3 张）→
-     * 今日小技巧 → 按场景找（6 张）；每一行最左项 ← 回左栏对应导航项；最后一行 ↓ 原地停住。
-     */
-    private fun wireFocus() {
-        if (!::heroStartBtn.isInitialized) return
-        val searchId = topSearchChip?.id ?: View.NO_ID
-        val recommendRail = railIds[RAIL_RECOMMEND] ?: View.NO_ID
-        val catalogRail = railIds[RAIL_CATALOG] ?: View.NO_ID
-        val recentRail = railIds[RAIL_RECENT] ?: View.NO_ID
-
-        // 顶栏 ↔ Hero
-        heroStartBtn.nextFocusUpId = searchId
-        heroShuffleBtn.nextFocusUpId = searchId
-        topSearchChip?.nextFocusDownId = heroStartBtn.id
-        if (recommendRail != View.NO_ID) {
-            heroStartBtn.nextFocusLeftId = recommendRail
-            railViews[RAIL_RECOMMEND]?.nextFocusRightId = heroStartBtn.id
-            topSearchChip?.nextFocusLeftId = recommendRail
-        }
-        heroStartBtn.nextFocusRightId = heroShuffleBtn.id
-        heroShuffleBtn.nextFocusLeftId = heroStartBtn.id
-        heroShuffleBtn.nextFocusRightId = heroStartBtn.id
-
-        // Hero → 一桌菜
-        val action = tableActionView
-        val firstTable = tableItemViews.firstOrNull()
-        val lastTable = tableItemViews.lastOrNull()
-        heroStartBtn.nextFocusDownId = firstTable?.id ?: View.NO_ID
-        heroShuffleBtn.nextFocusDownId = firstTable?.id ?: View.NO_ID
-        action?.let { a ->
-            a.nextFocusUpId = heroShuffleBtn.id
-            a.nextFocusDownId = firstTable?.id ?: heroStartBtn.id
-            a.nextFocusLeftId = heroShuffleBtn.id
-            a.nextFocusRightId = a.id
-        }
-        tableItemViews.forEachIndexed { index, item ->
-            item.nextFocusUpId = action?.id ?: heroShuffleBtn.id
-            item.nextFocusDownId = continueViews.getOrNull(index)?.id ?: tipCardView?.id ?: View.NO_ID
-            item.nextFocusLeftId = if (index == 0) heroShuffleBtn.id else tableItemViews[index - 1].id
-            item.nextFocusRightId = if (index == tableItemViews.lastIndex) item.id else tableItemViews[index + 1].id
-        }
-
-        // 继续做饭
-        val tip = tipCardView
-        continueViews.forEachIndexed { index, card ->
-            card.nextFocusUpId = tableItemViews.getOrNull(index)?.id ?: lastTable?.id ?: action?.id ?: heroStartBtn.id
-            card.nextFocusDownId = sceneViews.getOrNull(index)?.id ?: View.NO_ID
-            if (index == 0) {
-                if (recentRail != View.NO_ID) card.nextFocusLeftId = recentRail
-            } else {
-                card.nextFocusLeftId = continueViews[index - 1].id
+    /** vc28 第四区「今日小技巧」：区块头（柒 | 今日小技巧 + 细双线）+ 纸卡引文条（圆角 4 / paper_card / 1px rule_card + 轻阴影）。 */
+    private fun renderTipRow() {
+        if (!::tipHost.isInitialized || !tipReady) return
+        tipHost.removeAllViews()
+        tipRowView = null
+        tipHost.addView(
+            sectionHead(6, "今日小技巧", null, null),
+            linearParams(height = ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                val trim = dp(HomeContent.SECTION_HEAD_TRIM_V_DP)
+                topMargin = -trim
+                bottomMargin = -trim
+            },
+        )
+        val tip = TipOfDay.pickToday(repo.tips())
+        if (tip == null) {
+            val placeholder = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = TvSurfaces.tip(this@MainActivity, HomeContent.TABLE_CARD_RADIUS_DP)
+                setDesignPadding(HomeContent.TIP_PAD_H_DP, 0f, HomeContent.TIP_PAD_H_DP, 0f)
             }
-            card.nextFocusRightId = (continueViews.getOrNull(index + 1)?.id ?: tip?.id) ?: card.id
-        }
-
-        // 今日小技巧
-        tip?.let { t ->
-            t.nextFocusUpId = lastTable?.id ?: action?.id ?: heroShuffleBtn.id
-            t.nextFocusDownId = sceneViews.lastOrNull()?.id ?: View.NO_ID
-            val leftTarget = continueViews.lastOrNull()?.id ?: recentRail
-            if (leftTarget != View.NO_ID) t.nextFocusLeftId = leftTarget
-            t.nextFocusRightId = t.id
-        }
-
-        // 按场景找
-        sceneViews.forEachIndexed { index, card ->
-            card.nextFocusUpId = continueViews.getOrNull(index)?.id ?: tip?.id ?: lastTable?.id ?: heroStartBtn.id
-            card.nextFocusDownId = card.id
-            if (index == 0) {
-                if (catalogRail != View.NO_ID) card.nextFocusLeftId = catalogRail
-            } else {
-                card.nextFocusLeftId = sceneViews[index - 1].id
-            }
-            card.nextFocusRightId = if (index == sceneViews.lastIndex) card.id else sceneViews[index + 1].id
-        }
-    }
-
-    private fun restoreFocusAfterResume() {
-        if (currentFocus != null) return
-        val tag = lastFocusTag
-        val restored = tag?.let { t -> homeContent.findViewWithTag<View>(t) }
-        if (restored != null && restored.isAttachedToWindow && restored.isShown && restored.isFocusable) {
-            restored.requestFocus()
+            placeholder.addView(textView("暂无小技巧", 12.5f, color(R.color.t_2)))
+            tipHost.addView(
+                placeholder,
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(HomeContent.TIP_ROW_HEIGHT_DP)).apply {
+                    topMargin = dp(HomeContent.TABLE_ROW_TOP_DP)
+                },
+            )
             return
         }
-        if (::heroStartBtn.isInitialized && heroStartBtn.isFocusable) {
-            heroStartBtn.requestFocus()
+        val row = FocusableCardView(this, cornerRadiusDesign = HomeContent.TABLE_CARD_RADIUS_DP, focusedScale = 1.0f).apply {
+            id = View.generateViewId()
+            background = TvSurfaces.tip(this@MainActivity, HomeContent.TABLE_CARD_RADIUS_DP)
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            clipChildren = true
+            isClickable = true
+            minimumHeight = dp(HomeContent.TIP_ROW_HEIGHT_DP)
+            setDesignPadding(HomeContent.TIP_PAD_H_DP, 5f, HomeContent.TIP_PAD_H_DP, 5f)
+            contentDescription = "今日小技巧：${TipFormatter.cleanInline(tip.title)}"
+            setOnClickListener { startActivity(TipActivity.intent(this@MainActivity, tip.id)) }
         }
+        // 引文感：左侧 1 设计 dp 朱砂竖条
+        row.addView(
+            View(this).apply { setBackgroundColor(color(R.color.cinnabar_soft)) },
+            LinearLayout.LayoutParams(TvRadii.hairlinePx(), dp(26f)).apply { rightMargin = dp(9f) },
+        )
+        val textCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = true
+        }
+        val tipTitle = TipFormatter.cleanInline(tip.title)
+        val tipSummary = HomeContent.tipSummary(tip)
+        textCol.addView(
+            textView(HomeContent.tipKicker(tip.readMinutes), HomeContent.TIP_KICKER_SP, color(R.color.t_3)).apply {
+                maxLines = 1
+            },
+        )
+        textCol.addView(
+            textView(tipTitle, HomeContent.TIP_TITLE_SP, color(R.color.t_1), bold = true).apply {
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                // vc32 G-15c：小技巧标题回到宋体 600（16–18 设计 sp）
+                typeface = Fonts.serifSemiBold(this@MainActivity)
+                TextMetrics.applySafeTitle(this)
+            },
+            linearParams(top = 1f),
+        )
+        if (tipSummary.isNotEmpty()) {
+            // vc32 G-15c：通栏卡补 1 行摘要（tips 副信息 / 正文首句，单行截断），不再 85% 空白
+            textCol.addView(
+                textView(tipSummary, HomeContent.TIP_SUMMARY_SP, color(R.color.t_3)).apply {
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                },
+                linearParams(top = HomeContent.TIP_SUMMARY_TOP_DP),
+            )
+        }
+        row.addView(textCol, linearParams(width = 0).apply { weight = 1f })
+        val link = Widgets.ghostPill(this, "查看技巧 ›", HomeContent.TIP_ACTION_SP).apply {
+            gravity = Gravity.CENTER
+            setDesignPadding(11f, 0f, 11f, 0f)
+            isFocusable = false
+            isClickable = false
+        }
+        row.addView(
+            link,
+            linearParams(
+                width = ViewGroup.LayoutParams.WRAP_CONTENT,
+                height = dp(HomeContent.TIP_ACTION_HEIGHT_DP),
+                left = 12f,
+            ),
+        )
+        tipHost.addView(
+            row,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(HomeContent.TABLE_ROW_TOP_DP)
+            },
+        )
+        tipRowView = row
+    }
+    // ---------------------------------------------------------------- 焦点注册 / 几何邻接 / 提示条
+
+    /** 注册一个可聚焦控件（提示条 / 恢复焦点 / 方向键都用 tag 识别它）。 */
+    private fun registerStop(v: View, tag: String) {
+        stopTag[v] = tag
+        tagView[tag] = v
+        v.setOnKeyListener(directionKeyListener)
+    }
+
+    /** 主内容区的可聚焦控件（Hero 按钮、一桌菜药丸与 3 张卡、内容行菜品卡、小技巧、更新提示条按钮）。 */
+    private fun collectContentStops(): List<View> {
+        val list = ArrayList<View>()
+        bannerButtons.forEach { list.add(it) }
+        list.add(heroDetailBtn)
+        list.add(heroShuffleBtn)
+        tableActionView?.let { list.add(it) }
+        tableItemViews.forEach { list.add(it) }
+        dishCardViews.forEach { list.add(it) }
+        tipRowView?.let { list.add(it) }
+        return list
+    }
+
+    /** 更新提示条可见时，它的第一个按钮（Hero ↑ 落这里，而不是顶栏）。 */
+    private fun bannerFirstButton(): View? =
+        if (bannerHost.visibility == View.VISIBLE) bannerButtons.firstOrNull() else null
+
+    /**
+     * 视图在窗口中的**布局**矩形（所有控件同一坐标系）：沿父链累加 left/top、逐级减去父容器 scrollX/scrollY。
+     *
+     * 不用 `getLocationInWindow`：它会把视图自身可能存在的 scale 矩阵算进去，而本函数的 rect 宽高用的是
+     * 未缩放的 `width/height` → 聚焦瞬间会得到「偏移且偏小 ~5 设计 dp」的矩形（vc17 实测：聚焦卡底部被提示条切半行）。
+     * 改为纯布局矩形后保持稳定；vc21b 起全站取消焦点放大（FOCUS_SCALE = 1.0），[focusedVisualRect] 的外扩恒为 0。
+     */
+    private fun rectInWindow(v: View): HomeContent.FocusRect? {
+        if (v.width <= 0 || v.height <= 0 || !v.isShown) return null
+        var x = 0f
+        var y = 0f
+        var cur: View? = v
+        while (cur != null) {
+            x += cur.left
+            y += cur.top
+            val p = cur.parent
+            if (p is View) {
+                x -= p.scrollX
+                y -= p.scrollY
+                cur = p
+            } else {
+                cur = null
+            }
+        }
+        return HomeContent.FocusRect(x, y, x + v.width, y + v.height)
+    }
+
+    /**
+     * 聚焦元素的**可视**矩形：布局矩形按 [FOCUS_SCALE_MAX]（= `TvRadii.FOCUS_SCALE`，vc21b 起 = **1.0**，全站取消放大）
+     * 四周外扩 `尺寸 × (FOCUS_SCALE − 1) / 2` = **0**（焦点环 / 暖光在 [FocusableCardView] 里是内探绘制，
+     * 已含在 bounds 内，不再另加）。「聚焦元素必须完整露出」一律用这个矩形判定（含首/末列横向、顶部顶栏下缘、底部提示条上缘）。
+     */
+    private fun focusedVisualRect(v: View): HomeContent.FocusRect? {
+        val r = rectInWindow(v) ?: return null
+        val dx = HomeContent.focusOverflowDp(r.width, FOCUS_SCALE_MAX)
+        val dy = HomeContent.focusOverflowDp(r.height, FOCUS_SCALE_MAX)
+        return HomeContent.FocusRect(r.left - dx, r.top - dy, r.right + dx, r.bottom + dy)
+    }
+
+    /** `v` 是否在首页滚动容器 `homeScroll` 内（顶栏 / 提示条等滚动区外控件不参与滚动校正）。 */
+    private fun isInHomeScroll(v: View): Boolean {
+        var ancestor: Any? = v.parent
+        var hops = 0
+        while (ancestor is View && hops < 12) {
+            if (ancestor === homeScroll) return true
+            ancestor = ancestor.parent
+            hops++
+        }
+        return false
+    }
+
+    /**
+     * 方向键（按屏幕几何邻接，绝不回绕 / 不跨列乱跳 / 同排不互跳）：
+     * - 内容行菜品卡 ←/→：先走行内相邻卡（行内末尾停住；HorizontalScrollView 自动滚到新卡）；
+     * - 顶栏 ↑ 原地；↓ 回主内容（更新提示条按钮 → Hero「看做法」）；顶栏 ←/→ 只在顶栏内移动（含齿轮）；
+     * - Hero 按钮 ↑ → 更新提示条按钮（有）→ 顶栏「推荐」；
+     * - **一桌菜卡片 ↑ → 右上动作**（自动搭配 = 换一桌；今晚菜单 = 清空；P0-4，1 / 2 / 3 张卡都一样可达）；
+     *   **动作 ↓ → 水平最近的桌菜卡**；动作 → / ← 仅在多个动作间切（现只有 1 个 → 原地）；
+     * - **一桌菜动作 ↑ → Hero「换一道」**（vc19 复检：动作在标题行右侧，与 hero 按钮隔太远会被几何列宽规则剔掉，
+     *   必须显式接上；焦点落到「换一道」即触发全局监听的 `scrollHeroToTop()` → 整块 Hero 回顶）；
+     *   **Hero 两按钮 ↓ → 一桌菜第一张卡（无卡则右上动作）**；「换一道」←/→ ↔「看做法」（同行几何邻接）→
+     *   从任何内容行一路 ↑：… → 30 分钟内 → 一桌菜卡 → 一桌菜动作 →「换一道」→「看做法」；
+     * - 其余 ↑/↓/←/→ 一律 [HomeContent.focusBelow] / [focusUp] / [focusRight] / [focusLeft]（取当前真实矩形，
+     *   同一行垂直重叠 ≥ 50% 的卡不参与 ↑/↓，行内已横向滚出屏外的卡不参与上下邻接）；
+     * - **最后一行 ↓ 必进「今日小技巧」**（[verticalFallback] 兜底，即使几何列宽规则没命中也能到达），
+     *   小技巧行再 ↓ 原地停住；↑ 回上方最近列的内容卡；无合法目标原地停住（消费事件，不交给系统乱跳）。
+     */
+    private fun moveFocus(from: View, dir: Int) {
+        val target: View? = when {
+            // vc19 复检：一桌菜动作（换一桌 / 清空）↑ → Hero「换一道」（落上去即触发 scrollHeroToTop 回顶）
+            dir == DIR_UP && from === tableActionView ->
+                heroShuffleBtn.takeIf { it.isFocusable } ?: geometricNeighbor(from, dir)
+            // vc19 复检：Hero 两按钮 ↓ → 一桌菜第一张卡（无卡则右上动作）→ hero ↔ 内容区双向可达
+            dir == DIR_DOWN && (from === heroDetailBtn || from === heroShuffleBtn) ->
+                nearestTableCard(from) ?: tableActionView?.takeIf { it.isFocusable } ?: geometricNeighbor(from, dir)
+            // P0-4：一桌菜卡片 ↑ 优先到右上动作（换一桌 / 清空）；没有动作时退回几何邻接
+            dir == DIR_UP && tableItemViews.contains(from) ->
+                tableActionView ?: geometricNeighbor(from, dir)
+            // P0-4：动作 ↓ 回到水平最近的桌菜卡（1 / 2 / 3 张都可达）
+            dir == DIR_DOWN && from === tableActionView ->
+                nearestTableCard(from) ?: geometricNeighbor(from, dir)
+            dir == DIR_LEFT || dir == DIR_RIGHT -> {
+                val neighbors = dishRowNeighbors[from]
+                if (neighbors != null) {
+                    if (dir == DIR_LEFT) neighbors.first else neighbors.second
+                } else {
+                    geometricNeighbor(from, dir)
+                }
+            }
+            else -> geometricNeighbor(from, dir)
+        }
+        if (target != null && target !== from) {
+            // P1-2：目标若是内容行第 6–10 张懒绑卡，先补绑封面（含左右邻居预取）再请求焦点
+            bindDishCardNeighborhood(target)
+            target.requestFocus()
+            ensureFocusedVisible(target)
+        }
+    }
+
+    /** 以 [anchor]（一桌菜动作 / Hero 按钮）的中心 x 为基准，取水平最近的桌菜卡片（无卡片返回 null → 退回几何邻接）。 */
+    private fun nearestTableCard(anchor: View): View? {
+        val anchorRect = rectInWindow(anchor) ?: return null
+        val cards = tableItemViews.filter { it.isShown }
+        if (cards.isEmpty()) return null
+        val centers = cards.map { rectInWindow(it)?.centerX ?: Float.MAX_VALUE }
+        val index = HomeContent.nearestByCenterX(centers, anchorRect.centerX)
+        return cards.getOrNull(index)
+    }
+
+    private fun geometricNeighbor(from: View, dir: Int): View? {
+        val fromRect = rectInWindow(from) ?: return null
+        if (navViews.contains(from)) {
+            when (dir) {
+                DIR_UP -> return null
+                DIR_DOWN -> return bannerFirstButton() ?: heroDetailBtn
+            }
+            val candidates = ArrayList<View>()
+            val rects = ArrayList<HomeContent.FocusRect>()
+            navViews.forEach { v ->
+                if (v === from) return@forEach
+                rectInWindow(v)?.let {
+                    candidates.add(v)
+                    rects.add(it)
+                }
+            }
+            val index = if (dir == DIR_RIGHT) {
+                HomeContent.focusRight(fromRect, rects, Float.MAX_VALUE)
+            } else {
+                HomeContent.focusLeft(fromRect, rects, Float.MAX_VALUE)
+            }
+            return candidates.getOrNull(index)
+        }
+        if (dir == DIR_UP && (from === heroDetailBtn || from === heroShuffleBtn)) {
+            return bannerFirstButton() ?: topNav?.tabView(TopNavTab.RECOMMEND)
+        }
+        val screenWidth = resources.displayMetrics.widthPixels.toFloat()
+        val candidates = ArrayList<View>()
+        val rects = ArrayList<HomeContent.FocusRect>()
+        collectContentStops().forEach { v ->
+            if (v === from) return@forEach
+            val r = rectInWindow(v) ?: return@forEach
+            // 行内左右滚出屏外的卡不参与上下邻接（避免 ↓ 落到看不见的卡上）
+            if (r.right <= 0f || r.left >= screenWidth) return@forEach
+            candidates.add(v)
+            rects.add(r)
+        }
+        val maxGap = dp(HomeContent.FOCUS_EDGE_GAP_DP).toFloat()
+        val index = when (dir) {
+            DIR_DOWN -> HomeContent.focusBelow(fromRect, rects)
+            DIR_UP -> HomeContent.focusUp(fromRect, rects)
+            DIR_RIGHT -> HomeContent.focusRight(fromRect, rects, maxGap)
+            else -> HomeContent.focusLeft(fromRect, rects, maxGap)
+        }
+        if (index >= 0) return candidates.getOrNull(index)
+        // 上下兜底：最后一行 ↓ 必进「今日小技巧」；小技巧 ↑ 回上方最近列内容卡（保证 5 行 + 小技巧都到得了）
+        return verticalFallback(from, fromRect, dir)
+    }
+
+    /**
+     * 上下邻接兜底（几何规则没命中时）：
+     * - ↓：不是小技巧行、且「今日小技巧」在下方 → 直接落到小技巧行（不被列宽 / 横向视口规则卡住）；
+     * - ↑：当前在小技巧行 → 取正上方（垂直重叠之外）最近列的内容卡（优先当前横向可见的卡）。
+     */
+    private fun verticalFallback(from: View, fromRect: HomeContent.FocusRect, dir: Int): View? {
+        val tip = tipRowView ?: return null
+        val tipRect = rectInWindow(tip) ?: return null
+        if (dir == DIR_DOWN) {
+            if (from === tip) return null
+            return if (tipRect.top >= fromRect.bottom - 1f) tip else null
+        }
+        if (dir != DIR_UP || from !== tip) return null
+        val screenWidth = resources.displayMetrics.widthPixels.toFloat()
+        var best: View? = null
+        var bestScore = Float.MAX_VALUE
+        dishCardViews.forEach { v ->
+            val r = rectInWindow(v) ?: return@forEach
+            if (r.right <= 0f || r.left >= screenWidth) return@forEach
+            if (r.bottom > fromRect.top + 1f) return@forEach
+            val score = (fromRect.top - r.bottom) + HomeContent.FOCUS_COLUMN_PENALTY * kotlin.math.abs(r.centerX - fromRect.centerX)
+            if (score < bestScore) {
+                bestScore = score
+                best = v
+            }
+        }
+        return best
+    }
+
+    /** vc26：合并后的滚动校正是否已有待执行任务（快速连按 ↓ 时把多次 ensure 请求合为每帧至多一次）。 */
+    private var pendingEnsure = false
+
+    /**
+     * §9 / vc17 复检：任何时刻聚焦的控件必须**完整露出**——3px 焦点环 + 外发光（vc21b 取消放大，无 scale 外扩），
+     * 完整落在「顶栏下缘」与「提示条上缘」之间，且四周留 ≥ [HomeContent.FOCUS_VISIBLE_MARGIN_DP]（4 设计 dp）余量。
+     *
+     * 可见安全带（[HomeContent.focusSafeBandDp]）= `[max(scroll 上缘, 顶栏下缘) + 余量, min(scroll 下缘, 提示条上缘) − 余量]`：
+     * 首页实际 = 顶栏下缘 52、scroll 52..502、提示条上缘 540−28=512 → 安全带 [56, 498]（距提示条 14 设计 dp）。
+     * 判定用 [focusedVisualRect]（纯布局矩形 + FOCUS_SCALE 外扩 = 0），不再用 `getLocationInWindow`。
+     *
+     * **vc26（#3 快速连按 ↓ 重叠修复）**：每次焦点变化会触发 2 次 ensure（全局焦点监听 + [moveFocus]），
+     * 14 次快按会排 ~28 个滚动任务 —— 每个任务各自 `scrollBy`，且旧焦点的任务会把页面滚回旧位置，
+     * 中间帧里焦点与滚动位置对不上（菜品名压到顶栏 / 区块标签上）。现在：**合并为每帧至多一次**（[pendingEnsure]），
+     * 执行时按**当前焦点**（`currentFocus`）重算 → 每帧只有一个确定滚动位置；另配 [HomeScrollView] 屏蔽
+     * ScrollView 自带的 `requestChildFocus` 即时跳滚（那是另一路与本函数打架的滚动）。
+     */
+    private fun ensureFocusedVisible(v: View) {
+        if (!::homeScroll.isInitialized) return
+        // 只校正滚动区内的控件（顶栏 tab / 齿轮不参与，免得把内容硬滚回顶部）
+        if (!isInHomeScroll(v)) return
+        if (pendingEnsure) return
+        pendingEnsure = true
+        homeScroll.post {
+            pendingEnsure = false
+            applyEnsureFocusedVisible(currentFocus ?: v)
+        }
+    }
+
+    /** 真正执行一次滚动校正（纵向 `homeScroll.scrollBy` + 行内 `HorizontalScrollView.scrollBy`）。 */
+    private fun applyEnsureFocusedVisible(v: View) {
+        if (!isInHomeScroll(v)) return
+        val scrollRect = rectInWindow(homeScroll) ?: return
+        val vr = focusedVisualRect(v) ?: return
+        val margin = dp(HomeContent.FOCUS_VISIBLE_MARGIN_DP).toFloat()
+        // 顶栏下缘 / 提示条上缘取实际视图矩形（与 TopNavBar / TvActivity 常量一致：52 / 512 设计 dp）
+        val topBarBottom = topNav?.let { rectInWindow(it)?.bottom } ?: scrollRect.top
+        val hintTop = hintBarView?.let { rectInWindow(it)?.top } ?: scrollRect.bottom
+        val (safeTop, safeBottom) = HomeContent.focusSafeBandDp(
+            scrollTop = scrollRect.top,
+            scrollBottom = scrollRect.bottom,
+            topBarBottom = topBarBottom,
+            hintBarTop = hintTop,
+            margin = margin,
+        )
+        val dy = when {
+            vr.top < safeTop -> vr.top - safeTop
+            vr.bottom > safeBottom -> vr.bottom - safeBottom
+            else -> 0f
+        }
+        if (dy != 0f) homeScroll.scrollBy(0, dy.toInt())
+        // 横向：行内菜品卡在 HorizontalScrollView 里，补一次左右滚动（用 focusedVisualRect；vc21b 无放大外扩）
+        var parent: Any? = v.parent
+        var depth = 0
+        while (parent is View && parent !== homeScroll && depth < 8) {
+            if (parent is HorizontalScrollView) {
+                val hr = focusedVisualRect(v) ?: break
+                val hs = rectInWindow(parent) ?: break
+                val dx = when {
+                    hr.left < hs.left + margin -> hr.left - (hs.left + margin)
+                    hr.right > hs.right - margin -> hr.right - (hs.right - margin)
+                    else -> 0f
+                }
+                if (dx != 0f) parent.scrollBy(dx.toInt(), 0)
+                break
+            }
+            parent = parent.parent
+            depth++
+        }
+    }
+
+    /** 重建焦点注册表并接线（每次渲染后调用）：顶栏 / Hero / 一桌菜 / 内容行 / 小技巧 / 更新提示条。 */
+    private fun wireFocus() {
+        if (!::heroDetailBtn.isInitialized) return
+        stopTag.clear()
+        tagView.clear()
+        TopNavTab.entries.forEach { tab ->
+            topNav?.tabView(tab)?.let { registerStop(it, HomeContent.navTag(tab.key)) }
+        }
+        topNav?.settingsView()?.let { registerStop(it, HomeContent.navTag("settings")) }
+        registerStop(heroDetailBtn, HomeContent.FOCUS_TAG_HERO_DETAIL)
+        registerStop(heroShuffleBtn, HomeContent.FOCUS_TAG_HERO_SHUFFLE)
+        tableActionView?.let { registerStop(it, HomeContent.FOCUS_TAG_TABLE_ACTION) }
+        tableItemViews.forEachIndexed { index, v -> registerStop(v, HomeContent.FOCUS_TAG_TABLE_PREFIX + index) }
+        dishStops.forEach { (v, tag) -> registerStop(v, tag) }
+        tipRowView?.let { registerStop(it, HomeContent.FOCUS_TAG_TIP) }
+        bannerButtons.forEachIndexed { index, v ->
+            registerStop(
+                v,
+                if (index == 0) HomeContent.FOCUS_TAG_BANNER_UPDATE else HomeContent.FOCUS_TAG_BANNER_LATER,
+            )
+        }
+        updateHint(lastFocusTag)
+    }
+
+    /** 提示条跟随当前焦点：默认「OK 看做法」，换一道「OK 换一道」，一桌菜「OK 打开菜谱」，场景卡「OK 打开菜谱」，小技巧「OK 查看技巧」等。 */
+    private fun updateHint(tag: String?) {
+        val bar = hintBarView ?: return
+        bar.setHints(HomeContent.hintHints(tag, tableActionLabel), "")
+    }
+
+    /**
+     * §9 顶栏配套：把焦点放到顶栏当前 tab「推荐」（聚焦当前 tab 不会触发停留切换），并同步提示条。
+     * 只在 Intent 带 `focus_nav_tab=true` 时调用；冷启动默认焦点仍是「看做法」。
+     */
+    private fun focusOwnNavTab() {
+        topNav?.focusTab(TopNavTab.RECOMMEND)
+        updateHint(HomeContent.navTag(TopNavTab.RECOMMEND.key))
+    }
+
+    /** 回到主内容默认焦点：Hero 主操作「看做法」（空数据包时退到顶栏「推荐」），并同步提示条。 */
+    private fun focusHomeDefault() {
+        if (!::heroDetailBtn.isInitialized || !heroDetailBtn.isFocusable) {
+            topNav?.tabView(TopNavTab.RECOMMEND)?.requestFocus()
+            updateHint(HomeContent.navTag(TopNavTab.RECOMMEND.key))
+            return
+        }
+        heroDetailBtn.requestFocus()
+        updateHint(HomeContent.DEFAULT_FOCUS_TAG)
+    }
+
+    /** 按 tag 恢复首页焦点（内容区按 tag 查；顶栏 / 找不到 → 默认「看做法」）。 */
+    private fun restoreHomeFocusTag(tag: String?) {
+        if (tag == null || tag.startsWith(HomeContent.FOCUS_TAG_NAV_PREFIX)) {
+            focusHomeDefault()
+            return
+        }
+        val restored = tagView[tag]
+        if (restored != null && restored.isAttachedToWindow && restored.isShown && restored.isFocusable) {
+            if (restored.requestFocus()) {
+                updateHint(tag)
+                return
+            }
+        }
+        focusHomeDefault()
     }
 
     // ---------------------------------------------------------------- 数据包更新提示（非模态）
@@ -1236,7 +2044,8 @@ class MainActivity : TvActivity() {
 
     /** 首页顶部非模态提示条：发现新菜单数据包 → [更新] [稍后]；不阻塞首页显示与操作。 */
     private fun refreshUpdateBanner() {
-        val host = bannerHost ?: return
+        if (!::bannerHost.isInitialized) return
+        val host = bannerHost
         val pending = app.updateCoordinator.pendingUpdate
         val active = app.activePack
         if (pending == null ||
@@ -1245,7 +2054,8 @@ class MainActivity : TvActivity() {
         ) {
             host.removeAllViews()
             host.visibility = View.GONE
-            restoreHeroFocusUp()
+            bannerButtons = emptyList()
+            wireFocus()
             return
         }
         host.visibility = View.VISIBLE
@@ -1254,20 +2064,16 @@ class MainActivity : TvActivity() {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = Shapes.roundRect(
-                0xFF2A1F18.toInt(),
-                UiScale.dpf(10f),
-                color(R.color.outline),
-                dp(1f).coerceAtLeast(1),
-            )
+            background = TvSurfaces.soft(this@MainActivity, 10f)
             setDesignPadding(12f, 6f, 12f, 6f)
-            clipChildren = false
+            clipChildren = true
+            clipToPadding = false
         }
         val textCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val title = textView(
             "发现新菜单数据包 v${pending.packVersion}（当前 v${active.packVersion}）",
-            11.5f,
-            color(R.color.on_surface),
+            12.5f,
+            color(R.color.t_1),
             bold = true,
         )
         title.maxLines = 1
@@ -1278,7 +2084,7 @@ class MainActivity : TvActivity() {
             bannerError != null -> "更新失败：$bannerError（可重试）"
             else -> "共 ${pending.recipeCount} 道菜谱 · ${pending.sources.size} 个来源 · ${formatPackSize(pending.size)}"
         }
-        val sub = textView(subText, 9.5f, color(R.color.on_surface_variant)).apply {
+        val sub = textView(subText, 10.5f, color(R.color.t_3)).apply {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
@@ -1286,38 +2092,31 @@ class MainActivity : TvActivity() {
         row.addView(textCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
         if (!bannerUpdating) {
-            val updateBtn = Widgets.primaryPill(this, if (bannerError != null) "重试" else "更新", 10.5f).apply {
+            val updateBtn = Widgets.primaryPill(this, if (bannerError != null) "重试" else "更新", 12.5f).apply {
                 id = View.generateViewId()
             }
-            val laterBtn = Widgets.ghostPill(this, "稍后", 10.5f).apply { id = View.generateViewId() }
-            row.addView(updateBtn, linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, height = dp(23f), left = 10f))
-            row.addView(laterBtn, linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, height = dp(23f), left = 6f))
+            val laterBtn = Widgets.ghostPill(this, "稍后", 12.5f).apply { id = View.generateViewId() }
+            row.addView(
+                updateBtn,
+                linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, height = dp(23f), left = 10f),
+            )
+            row.addView(
+                laterBtn,
+                linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, height = dp(23f), left = 6f),
+            )
             updateBtn.setOnClickListener { startUpdate(pending) }
             laterBtn.setOnClickListener {
                 app.packUpdateClient.dismiss(pending)
                 bannerError = null
                 refreshUpdateBanner()
-                heroStartBtn.post { heroStartBtn.requestFocus() }
+                focusHomeDefault()
             }
-            // 焦点链：Hero ↑ → 更新 / 稍后 → 顶部搜索入口
-            val upId = topSearchChip?.id ?: 0
-            heroStartBtn.nextFocusUpId = updateBtn.id
-            updateBtn.nextFocusDownId = heroStartBtn.id
-            updateBtn.nextFocusRightId = laterBtn.id
-            if (upId != 0) updateBtn.nextFocusUpId = upId
-            laterBtn.nextFocusLeftId = updateBtn.id
-            laterBtn.nextFocusDownId = heroStartBtn.id
-            if (upId != 0) laterBtn.nextFocusUpId = upId
+            bannerButtons = listOf(updateBtn, laterBtn)
+        } else {
+            bannerButtons = emptyList()
         }
         host.addView(row, linearParams(top = 5f))
-    }
-
-    /** 提示条隐藏后恢复 Hero 按钮的「↑」目标为顶部搜索入口（避免保留已移除的 updateBtn / laterBtn 失效 id）。 */
-    private fun restoreHeroFocusUp() {
-        if (!::heroStartBtn.isInitialized) return
-        val upId = topSearchChip?.id ?: View.NO_ID
-        heroStartBtn.nextFocusUpId = upId
-        if (::heroShuffleBtn.isInitialized) heroShuffleBtn.nextFocusUpId = upId
+        wireFocus()
     }
 
     private fun startUpdate(manifest: RemotePackManifest) {
@@ -1338,7 +2137,7 @@ class MainActivity : TvActivity() {
                     bannerError = outcome.message
                     refreshUpdateBanner()
                     toast("更新失败：${outcome.message}")
-                    heroStartBtn.post { if (currentFocus == null) heroStartBtn.requestFocus() }
+                    heroDetailBtn.post { if (currentFocus == null) heroDetailBtn.requestFocus() }
                 }
             }
         }
@@ -1346,26 +2145,68 @@ class MainActivity : TvActivity() {
 
     companion object {
         const val EXTRA_SHUFFLE = "shuffle"
-        /** 顶栏总高度（设计 dp）= 顶部安全留白 27dp + 栏高 28dp = 55；滚动容器从它下方开始，顶栏不透明盖住越界内容。 */
-        private const val TOPBAR_PADDING_TOP_DP = TvActivity.SAFE_TOP_DP
-        private const val TOPBAR_HEIGHT_DP = TOPBAR_PADDING_TOP_DP + 28f
-        private const val RAIL_WIDTH_DP = 84f
-        /** 行间距（设计 dp）。 */
-        private const val ROW_GAP_DP = 8f
-        /** 左列与右侧卡片的列间距（设计 dp）。 */
-        private const val COL_GAP_DP = 12f
-        private const val HERO_HEIGHT_DP = 180f
-        private const val SIDE_CARD_WIDTH_DP = 290f
-        private const val ROW2_HEIGHT_DP = 150f
-        private const val SCENE_HEIGHT_DP = 52f
-        private const val MAX_CONTINUE_CARDS = 3
-        /** Hero 元信息行字号（设计 sp）：默认 11.5，过长时自适应缩到最小 9.5（整行完整显示）。 */
-        private const val HERO_META_SP = 11.5f
-        private const val HERO_META_MIN_SP = 9.5f
-        private const val SEARCH_LABEL = "搜索菜名 / 首字母"
+
+        /**
+         * §9 顶栏停留切换配套：Intent 带 `focus_nav_tab=true` 时，进入首页把焦点放到顶栏「推荐」tab
+         * （传给 [TopNavBar.attach] 的 `autoFocusCurrentTab`；冷启动无 extra → false，默认焦点仍「看做法」）。
+         */
+        const val EXTRA_FOCUS_NAV_TAB = "focus_nav_tab"
+
         private const val KEY_HERO_ID = "hero_recipe_id"
-        private const val RAIL_RECOMMEND = "recommend"
-        private const val RAIL_CATALOG = "catalog"
-        private const val RAIL_RECENT = "recent"
+
+        /** vc30：冷启动首屏关键节点日志 tag（QA：`adb logcat -s HowToCookStartup`）。 */
+        private const val PERF_TAG = "HowToCookStartup"
+
+        /** vc30：窗口绘制回调未触发时的延后工作兜底延迟（ms）。 */
+        private const val FIRST_FRAME_FALLBACK_MS = 400L
+
+        /** 聚焦缩放系数（= [TvRadii.FOCUS_SCALE]，vc21b 起 = 1.0 取消放大）：[focusedVisualRect] 外扩 = 尺寸 × (系数 − 1)/2 = 0。 */
+        private const val FOCUS_SCALE_MAX = TvRadii.FOCUS_SCALE
+
+        /** 方向键：几何邻接用（与 [moveFocus] 对应）。 */
+        private const val DIR_UP = 0
+        private const val DIR_DOWN = 1
+        private const val DIR_LEFT = 2
+        private const val DIR_RIGHT = 3
+    }
+}
+
+/**
+ * vc26（#3 快速连按 ↓ 重叠修复）：首页滚动容器。
+ *
+ * ① **焦点照常落**（vc26b P0 修复）：`requestChildFocus` 必须调 `super`（父链要一路冒泡到 `ViewRootImpl` 才算落焦），
+ * 但 ScrollView 的 super 会 `scrollToDescendant` 把页面即时 `scrollTo` 到焦点子 View 的顶边（无 4 设计 dp 安全带，
+ * 且与 [MainActivity.ensureFocusedVisible] 的校正打架）→ 在 super 前后**保存/恢复滚动位置**抵消它，
+ * 焦点滚动统一由 [MainActivity.ensureFocusedVisible] 合并为「下一帧一次、按当前焦点重算、带安全带」（不跳、不错位）。
+ * ② 视口**显式 canvas.clipRect**（vc26 审计线索 + research/vc26/01 结论 3/§2.3-1，同 `FocusableScrollView` vc20e /
+ * Search `ResultClipLayout`）：`clipChildren/clipToPadding = true` 在部分机型硬件加速下对滚动容器不可靠
+ * （我们 vc20e 已踩过一次），快按 ↓ 时滚动内容仍可能画到顶栏（0..52 设计 dp）或提示条上 →
+ * 在 `dispatchDraw` 里把画布裁到「不随滚动移动的可见窗口」`[scrollX .. scrollX+width] × [scrollY .. scrollY+height]`
+ * （本视图 padding 0，等价于 0..960 × 52..502 设计 dp），顶栏 / 提示条永远盖在裁剪之外的区域（且顶栏实底 + elevation + bringToFront）。
+ */
+private class HomeScrollView(context: Context) : ScrollView(context) {
+    /**
+     * vc26b P0 回归修复：**必须调用 `super.requestChildFocus(child, focused)`** ——
+     * `View.requestFocus` 在子 View 拿到焦点后要靠父链 `requestChildFocus` 一路冒泡到 `ViewRootImpl` 才算真正落焦；
+     * vc26 把 super 吞掉 → ViewRootImpl 永远收不到新焦点 → 首页方向键焦点移动全部冻结（主盒实测）。
+     *
+     * ScrollView 的 super 会 `scrollToDescendant` 把页面即时 `scrollTo` 到焦点子 View 顶边（无 4 设计 dp 安全带）——
+     * 这里在 super 前后**保存/恢复滚动位置**抵消它：焦点照常落、滚动仍由 [MainActivity.ensureFocusedVisible]
+     * 合并为「下一帧一次、按当前焦点重算、带安全带」的确定性校正（不会跳、不会与旧焦点任务打架）。
+     */
+    override fun requestChildFocus(child: View?, focused: View?) {
+        val sx = scrollX
+        val sy = scrollY
+        super.requestChildFocus(child, focused)
+        // 抵消 ScrollView 自带的即时跳滚（恢复原位置；真正的滚动校正交给 ensureFocusedVisible）
+        if (scrollX != sx || scrollY != sy) scrollTo(sx, sy)
+    }
+
+    override fun dispatchDraw(canvas: Canvas) {
+        // 显式视口裁剪兜底：scrollX/scrollY 换算回内容坐标 → 只画可见窗口（同 FocusableScrollView.dispatchDraw 的做法）
+        val save = canvas.save()
+        canvas.clipRect(scrollX, scrollY, scrollX + width, scrollY + height)
+        super.dispatchDraw(canvas)
+        canvas.restoreToCount(save)
     }
 }

@@ -2,6 +2,7 @@ package com.yexingyu.howtocook.tv
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Typeface
 import android.os.Bundle
 import android.text.TextUtils
 import android.view.Gravity
@@ -14,8 +15,10 @@ import android.widget.TextView
 import androidx.lifecycle.lifecycleScope
 import com.yexingyu.howtocook.tv.data.Tip
 import com.yexingyu.howtocook.tv.ui.FocusableScrollView
+import com.yexingyu.howtocook.tv.ui.HintBarView
 import com.yexingyu.howtocook.tv.ui.HomeContent
 import com.yexingyu.howtocook.tv.ui.Shapes
+import com.yexingyu.howtocook.tv.ui.TextMetrics
 import com.yexingyu.howtocook.tv.ui.TipFormatter
 import com.yexingyu.howtocook.tv.ui.TipLineStyle
 import com.yexingyu.howtocook.tv.ui.TvActivity
@@ -46,14 +49,22 @@ class TipActivity : TvActivity() {
     private lateinit var metaView: TextView
     private lateinit var scroll: FocusableScrollView
     private lateinit var content: LinearLayout
+    private lateinit var hintBar: HintBarView
     private var tipId: String? = null
+
+    /** 当前焦点区域：正文阅读区 / 返回胶囊（底部提示条文案随它切换，§11.6）。 */
+    private var hintZone: Int = TipHints.ZONE_BODY
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         root = newRoot()
         setContentView(root)
-        loadingView = textView(getString(R.string.main_status_loading), 14f, color(R.color.on_surface_variant))
-        root.addView(loadingView, frameParams(Gravity.CENTER))
+        // P0-2（vc18）：加载文字居中完整显示（旧写法把 Gravity.CENTER=17 当成 width 传给 frameParams → 竖排被裁）
+        loadingView = textView(getString(R.string.main_status_loading), 14f, color(R.color.t_2)).apply {
+            gravity = Gravity.CENTER
+            setDesignPadding(TvActivity.SAFE_SIDE_DP, 0f, TvActivity.SAFE_SIDE_DP, 0f)
+        }
+        root.addView(loadingView, frameParams(gravity = Gravity.CENTER))
         tipId = intent?.getStringExtra(EXTRA_TIP_ID)
         loadData()
     }
@@ -94,20 +105,32 @@ class TipActivity : TvActivity() {
             gravity = Gravity.CENTER_VERTICAL
             clipChildren = false
         }
-        backBtn = Widgets.ghostPill(this, "‹ 返回", 9.5f).apply { id = View.generateViewId() }
+        backBtn = Widgets.backPill(this).apply { id = View.generateViewId() }
         backBtn.setOnClickListener { finish() }
-        top.addView(backBtn, linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, height = dp(24f)))
+        top.addView(backBtn, linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, height = dp(Widgets.BACK_PILL_HEIGHT_DP)))
 
-        titleView = textView("", 18f, color(R.color.on_surface), bold = true).apply {
+        // 标题 32px（16 设计 sp）/ 800 字重（sans-serif-black，缺失时回退系统默认，不崩）
+        titleView = textView("", TITLE_SP, color(R.color.t_1), bold = true).apply {
+            typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             gravity = Gravity.CENTER_VERTICAL
+            TextMetrics.applySafeTitle(this)
         }
-        top.addView(titleView, linearParams(width = 0, height = dp(26f), left = 10f).apply { weight = 1f })
+        top.minimumHeight = dp(30f)
+        top.addView(titleView, linearParams(width = 0, left = 10f).apply { weight = 1f })
 
-        metaView = textView("", 10.5f, color(R.color.on_surface_variant)).apply { maxLines = 1 }
+        metaView = textView("", 10.5f, color(R.color.t_3)).apply {
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
         top.addView(metaView, linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, left = 10f))
-        main.addView(top, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(30f)))
+        main.addView(top, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        // 顶栏下一条极淡 hairline：正文区与标题行分开，不再用卡片边框
+        main.addView(
+            View(this).apply { background = Shapes.roundRect(color(R.color.card_line_soft), 0f) },
+            linearParams(height = dp(0.5f).coerceAtLeast(1), top = 4f),
+        )
 
         scroll = FocusableScrollView(this).apply {
             id = View.generateViewId()
@@ -141,14 +164,26 @@ class TipActivity : TvActivity() {
             }
         }
 
-        addHintBar(
+        hintBar = addHintBar(
             root,
-            listOf(
-                "方向键" to "滚动阅读",
-                "BACK" to "返回",
-            ),
-            rightText = "厨房技巧 · 离线",
+            TipHints.hints(hintZone),
+            rightText = "",
         )
+        hintBar.setContentInset(TvActivity.SAFE_SIDE_DP, TvActivity.SAFE_SIDE_DP)
+        // 提示条随焦点区域切换：焦点在「‹ 返回」胶囊时给出 OK 说明；回到正文则只留滚动阅读（§11.6）
+        root.viewTreeObserver.addOnGlobalFocusChangeListener { _, newFocus -> onFocusZoneChanged(newFocus) }
+    }
+
+    private fun onFocusZoneChanged(newFocus: View?) {
+        val zone = if (newFocus === backBtn) TipHints.ZONE_BACK else TipHints.ZONE_BODY
+        if (zone == hintZone) return
+        hintZone = zone
+        updateHintBar()
+    }
+
+    private fun updateHintBar() {
+        if (!::hintBar.isInitialized) return
+        hintBar.setHints(TipHints.hints(hintZone), rightText = "")
     }
 
     private fun bindTip(tip: Tip?) {
@@ -156,7 +191,7 @@ class TipActivity : TvActivity() {
         if (tip == null) {
             titleView.text = "找不到这条技巧"
             metaView.text = ""
-            content.addView(textView("找不到这条技巧 · 按 BACK 返回", 13f, color(R.color.on_surface_variant)))
+            content.addView(textView("找不到这条技巧 · 按 BACK 返回", BODY_SP, color(R.color.t_2)))
             backBtn.post { backBtn.requestFocus() }
             return
         }
@@ -164,7 +199,7 @@ class TipActivity : TvActivity() {
         metaView.text = HomeContent.tipKicker(tip.readMinutes)
         val lines = TipFormatter.lines(tip)
         if (lines.isEmpty()) {
-            content.addView(textView(TipFormatter.cleanInline(tip.title), 13f, color(R.color.on_surface_variant)))
+            content.addView(textView(TipFormatter.cleanInline(tip.title), BODY_SP, color(R.color.t_2)))
         } else {
             lines.forEach { line -> content.addView(renderLine(line.text, line.style)) }
         }
@@ -173,29 +208,30 @@ class TipActivity : TvActivity() {
     }
 
     private fun renderLine(text: String, style: TipLineStyle): TextView = when (style) {
-        TipLineStyle.HEADING -> textView(text, 17f, color(R.color.on_surface), bold = true).apply {
+        TipLineStyle.HEADING -> textView(text, 17f, color(R.color.t_1), bold = true).apply {
             setLineSpacing(dp(2f).toFloat(), 1.3f)
         }
-        TipLineStyle.SUBHEADING -> textView(text, 14.5f, color(R.color.on_surface), bold = true).apply {
+        TipLineStyle.SUBHEADING -> textView(text, 14.5f, color(R.color.t_1), bold = true).apply {
             setLineSpacing(dp(2f).toFloat(), 1.3f)
         }
-        TipLineStyle.BODY -> textView(text, 13f, color(R.color.on_surface)).apply {
+        // 正文 13 设计 sp = 26px（≥ 正文档 25px），行距 1.5，可滚动阅读
+        TipLineStyle.BODY -> textView(text, BODY_SP, color(R.color.t_1)).apply {
             setLineSpacing(dp(2f).toFloat(), 1.5f)
         }
-        TipLineStyle.BULLET -> textView(text, 12.5f, color(R.color.on_surface_variant)).apply {
+        TipLineStyle.BULLET -> textView(text, 12.5f, color(R.color.t_2)).apply {
             setLineSpacing(dp(1f).toFloat(), 1.45f)
         }
-        TipLineStyle.CODE -> textView(text, 12f, color(R.color.on_surface)).apply {
+        TipLineStyle.CODE -> textView(text, 12.5f, color(R.color.t_1)).apply {
             setLineSpacing(dp(1.5f).toFloat(), 1.45f)
             setDesignPadding(9f, 6f, 9f, 6f)
             background = Shapes.roundRect(
-                color(R.color.surface),
+                color(R.color.card_0),
                 UiScale.dpf(7f),
-                color(R.color.card_line),
+                color(R.color.line_1),
                 dp(0.5f).coerceAtLeast(1),
             )
         }
-        TipLineStyle.TABLE -> textView(text, 12f, color(R.color.on_surface_variant)).apply {
+        TipLineStyle.TABLE -> textView(text, 12.5f, color(R.color.t_2)).apply {
             setLineSpacing(dp(1f).toFloat(), 1.4f)
         }
     }.apply {
@@ -214,8 +250,39 @@ class TipActivity : TvActivity() {
     companion object {
         private const val EXTRA_TIP_ID = "tip_id"
 
+        /** 标题字号（设计 sp）：16 = 32px @主盒（800 字重）。 */
+        const val TITLE_SP = 16f
+
+        /** 正文字号（设计 sp）：13 = 26px @主盒（≥ 正文档 25px）。 */
+        const val BODY_SP = 13f
+
         /** 技巧阅读页入口：按 `tips.json` 的 tip id 打开。 */
         fun intent(context: Context, tipId: String): Intent =
             Intent(context, TipActivity::class.java).putExtra(EXTRA_TIP_ID, tipId)
+    }
+}
+
+/**
+ * P1-7 技巧阅读页底部提示条文案（纯逻辑，可单测）：焦点在正文 → 只提示滚动阅读；
+ * 焦点在「‹ 返回」胶囊 → 补一行 OK 说明（提示条与当前焦点一致）。
+ */
+object TipHints {
+
+    /** 焦点在正文阅读区（滚动容器）。 */
+    const val ZONE_BODY = 0
+
+    /** 焦点在顶部「‹ 返回」胶囊（或找不到技巧时的兜底焦点）。 */
+    const val ZONE_BACK = 1
+
+    fun hints(zone: Int): List<Pair<String, String>> = when (zone) {
+        ZONE_BACK -> listOf(
+            "OK" to "返回上一页",
+            "↓" to "滚动阅读",
+            "BACK" to "返回",
+        )
+        else -> listOf(
+            "方向键" to "滚动阅读",
+            "BACK" to "返回",
+        )
     }
 }

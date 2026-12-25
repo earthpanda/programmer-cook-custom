@@ -1,42 +1,122 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 深色暖调 token（0.4.0 四模块方案 §1：bg #14100D、卡 #1F1813、文字 #FFF3E6 / #C9B6A4 / #9A8979、焦点环 #FFB37A） -->
-    <color name="bg">#14100D</color>
-    <color name="surface">#1F1813</color>
-    <color name="surface_focus">#30231B</color>
-    <color name="primary">#FF7A2F</color>
-    <color name="ring">#FFB37A</color>
-    <color name="on_surface">#FFF3E6</color>
-    <color name="on_surface_variant">#C9B6A4</color>
-    <color name="outline">#3B2D24</color>
-    <color name="on_primary">#1A120C</color>
+    <!--
+        vc28「宋韵食帖」主题 token（唯一皮肤）：
+        把界面当一册「宋体菜谱」—— 纸底 / 纸卡 / 墨字 / 朱砂强调；橙色只剩 3px 焦点环。
+        所有界面颜色只认这里，Activity / Widgets / TvSurfaces 不写十六进制字面量。
 
-    <!-- 0.4.0 卡片 / 按钮 / 状态色（只作底与线，不做橙色填充） -->
-    <color name="card_2">#281E17</color>
-    <color name="card_line">#1AFFF3E6</color>
-    <color name="card_line_soft">#12FFF3E6</color>
-    <color name="text_desc">#D8C6B5</color>
-    <color name="btn_primary_bg">#2B2019</color>
-    <color name="btn_primary_line">#5B4130</color>
-    <color name="btn_ghost_bg">#201813</color>
-    <color name="btn_ghost_line">#4A382C</color>
-    <color name="pill_bg">#1D1612</color>
-    <color name="scene_bg_top">#201813</color>
-    <color name="scene_bg_bottom">#19130F</color>
-    <color name="progress_track">#1CFFF3E6</color>
-    <color name="progress_fill">#E9D7C4</color>
-    <color name="dot_ok">#9BC88B</color>
-    <color name="dot_sep">#6E5846</color>
-
-    <!-- 层级 / 辅助（tv-design-rules §F 规则 38–47） -->
-    <color name="bg_sunken">#110E0C</color>
-    <color name="hint_bar_bg">#0E0A08</color>
-    <color name="text_tertiary">#9A8979</color>
-    <color name="amber">#FFC46B</color>
-    <color name="semantic_warn">#FFC857</color>
-    <color name="semantic_error">#FF6B6B</color>
-    <color name="semantic_ok">#7DC97A</color>
-    <color name="key_cap_bg">#2A211B</color>
-    <color name="key_cap_stroke">#4A382C</color>
-    <color name="white">#FFFFFF</color>
+        · 纸：bg_fallback 纯色兜底 #F7F1E6；bg_1 #F9F4EA（顶）/ bg_0 #F4EDE0（底，已烘焙进 backdrop 图）
+        · 卡 / 相框：paper_card #FCF9F2（不透明纸卡）/ paper_frame #FDFBF5（相框、次按钮底）
+        · 墨：t_1 #2A1C12（主文字·主按钮底）/ t_2 #5B4635（次级）/ t_3 #8B7564（三级辅助）；ink_step #33241A（步骤正文）
+        · 线：rule_strong #CBB794 / rule_main #D9C9AE / rule_card #E2D5BF / rule_weak #EADFCB / rule_soft #DDCDB2（双线浅线）
+        · 朱砂（强调）：cinnabar #B0422A / cinnabar_soft #8CB0422A（55%）/ cinnabar_wash #14B0422A（8%，当前步极淡底）；序号 / 印章 / 难度星 / 步骤号 / 标签 / 激活 tab
+        · 焦点：ring #D9741F（全屏唯一 3px 环；不用于文字 / 图标 / 数字）
+        · 离线点：offline_green #6F8555；阴影：paper_shadow #12543A20（7% 暖棕）/ shadow_frame #1A543A20（10%）
+        · 顶栏：nav_bar_bg #FAF5EB（纸色实底 + 底部细双线）/ nav_active_bg=cinnabar / nav_active_text #FCF6EA
+        · 按钮：主按钮墨 #2A1C12 实底 + #FCF6EA 字；次按钮透明 + 1px btn_ghost_line #C6B292；小按钮 1px btn_small_line #D3C1A6
+        · 标语：tagline_text #6B5540 / 线头线 tagline_line=rule_strong / 圆点 tagline_dot=cinnabar
+        · 旧 token 名全部保留并映射到 A 语义值（页面迁移前不破编译、观感一致）
+    -->
+    <!-- 纸 / 背景 -->
+    <color name="bg_fallback">#FFF7F1E6</color>
+    <color name="bg_0">#FFF4EDE0</color>
+    <color name="bg_1">#FFF9F4EA</color>
+    <color name="bg">#FFF7F1E6</color>
+    <color name="bg_sunken">#FFF1E9DA</color>
+    <color name="kb_bg">#FFF1E6D6</color>
+    <color name="hint_bar_bg">#FFF7F1E6</color>
+    <color name="nav_bar_bg">#FFFAF5EB</color>
+    <!-- 纸卡 / 相框 / 抬升 -->
+    <color name="paper_card">#FFFCF9F2</color>
+    <color name="paper_frame">#FFFDFBF5</color>
+    <color name="card_0">#FFFCF9F2</color>
+    <color name="card_1">#FFFDFBF5</color>
+    <color name="card_2">#FFF2E8D8</color>
+    <color name="surface">#FFFCF9F2</color>
+    <color name="surface_focus">#FFF2E8D8</color>
+    <color name="scene_bg_top">#FFFCF9F2</color>
+    <color name="scene_bg_bottom">#FFF7F1E6</color>
+    <color name="pill_bg">#FFFDFBF5</color>
+    <!-- 墨 / 文字 -->
+    <color name="t_1">#FF2A1C12</color>
+    <color name="t_2">#FF5B4635</color>
+    <color name="t_3">#FF8B7564</color>
+    <color name="ink">#FF2A1C12</color>
+    <color name="ink_step">#FF33241A</color>
+    <color name="on_surface">#FF2A1C12</color>
+    <color name="on_surface_variant">#FF5B4635</color>
+    <color name="text_desc">#FF5B4635</color>
+    <color name="text_tertiary">#FF8B7564</color>
+    <!-- 线（暖褐细线，1px 一档） -->
+    <color name="rule_strong">#FFCBB794</color>
+    <color name="rule_main">#FFD9C9AE</color>
+    <color name="rule_card">#FFE2D5BF</color>
+    <color name="rule_weak">#FFEADFCB</color>
+    <color name="rule_soft">#FFDDCDB2</color>
+    <color name="line_1">#FFE2D5BF</color>
+    <color name="line_2">#FFD9C9AE</color>
+    <color name="card_line_soft">#FFEADFCB</color>
+    <color name="card_line">#FFE2D5BF</color>
+    <color name="outline">#FFE2D5BF</color>
+    <color name="paper_edge">#FFE2D5BF</color>
+    <color name="photo_edge">#FFEADFCB</color>
+    <!-- 朱砂强调（橙不再用于文字 / 图标 / 星 / 数字） -->
+    <color name="cinnabar">#FFB0422A</color>
+    <color name="cinnabar_soft">#8CB0422A</color>
+    <color name="cinnabar_wash">#14B0422A</color>
+    <color name="amber_accent">#FFB0422A</color>
+    <color name="amber">#FFB0422A</color>
+    <color name="primary">#FFB0422A</color>
+    <color name="amber_soft">#33B0422A</color>
+    <color name="progress_fill">#FFB0422A</color>
+    <color name="progress_track">#FFEADFCB</color>
+    <!-- 焦点环（唯一橙） / 状态 -->
+    <color name="ring">#FFD9741F</color>
+    <color name="focus_wash_apricot">#14D9741F</color>
+    <color name="focus_wash_card">#0ED9741F</color>
+    <color name="focus_halo">#33D9741F</color>
+    <color name="focus_halo_soft">#1AD9741F</color>
+    <color name="tile_selected_bg">#FFF5E7D8</color>
+    <color name="tile_selected_line">#4DB0422A</color>
+    <color name="offline_green">#FF6F8555</color>
+    <color name="ok">#FF6F8555</color>
+    <color name="dot_ok">#FF6F8555</color>
+    <color name="dot_sep">#FFCBB794</color>
+    <color name="semantic_warn">#FFB7791F</color>
+    <color name="semantic_error">#FFC0392B</color>
+    <color name="semantic_ok">#FF6F8555</color>
+    <!-- 顶栏导航 -->
+    <color name="nav_active_bg">#FFB0422A</color>
+    <color name="nav_active_text">#FFFCF6EA</color>
+    <color name="nav_selected_bg">#FFF3E8D5</color>
+    <color name="brand_badge_bg">#FFFDFBF5</color>
+    <!-- 按钮 -->
+    <color name="btn_primary_bg">#FF2A1C12</color>
+    <color name="btn_primary_line">#FF2A1C12</color>
+    <color name="on_primary">#FFFCF6EA</color>
+    <color name="btn_ghost_bg">#FFFDFBF5</color>
+    <color name="btn_ghost_line">#FFC6B292</color>
+    <color name="btn_small_bg">#99FDFBF5</color>
+    <color name="btn_small_line">#FFD3C1A6</color>
+    <!-- 输入 / 键盘 -->
+    <color name="input_bg">#FFFCF9F2</color>
+    <color name="input_stroke">#FFC9B69E</color>
+    <color name="key_bg_top">#FFFDFBF5</color>
+    <color name="key_bg_bottom">#FFF9F3E8</color>
+    <color name="key_cap_bg">#FFFDFBF5</color>
+    <color name="key_cap_stroke">#FFCDBA9F</color>
+    <color name="key_stroke">#FFCDBA9F</color>
+    <!-- 阴影 / 照片 / 标语 -->
+    <color name="paper_shadow">#12543A20</color>
+    <color name="shadow_soft">#12543A20</color>
+    <color name="shadow_frame">#1A543A20</color>
+    <color name="photo_glow">#33F09A4C</color>
+    <color name="tagline_text">#FF6B5540</color>
+    <color name="tagline_line">#FFCBB794</color>
+    <color name="tagline_dot">#FFB0422A</color>
+    <!-- 兼容占位（EmberBackdrop 已不再使用旧暖光层；保留 token 名防引用断裂） -->
+    <color name="glow_main">#2EFFCC8C</color>
+    <color name="glow_ambient">#1FFFDEB4</color>
+    <color name="vignette">#14785028</color>
+    <color name="white">#FFFFFFFF</color>
 </resources>

@@ -12,12 +12,14 @@ import kotlin.random.Random
 class TonightPicker(
     private val repository: RecipeRepository,
     private val random: Random = Random.Default,
+    /** vc30：候选池来源；首页传 `{ repository.homeRecipes() }`（轻量索引，不触发全量解析），默认全量。 */
+    private val poolProvider: () -> List<Recipe> = { repository.allRecipes() },
 ) {
     private val history = ArrayDeque<String>()
 
     /** 按日期种子（yyyyMMdd）确定性挑选。 */
     fun pickForDate(dateKey: Int): Recipe? {
-        val pool = repository.allRecipes()
+        val pool = poolProvider()
         if (pool.isEmpty()) return null
         val index = Random(dateKey.toLong() * 31L + 17L).nextInt(pool.size)
         return pool[index]
@@ -25,7 +27,7 @@ class TonightPicker(
 
     /** 换一道：绝不返回 [currentId]；近期换过的也会被排除。 */
     fun next(currentId: String?): Recipe? {
-        val pool = repository.allRecipes()
+        val pool = poolProvider()
         if (pool.isEmpty()) return null
         if (currentId != null) {
             history.addLast(currentId)

@@ -1,5 +1,6 @@
 package com.yexingyu.howtocook.tv.data
 
+import com.yexingyu.howtocook.tv.StartupTrace
 import java.io.File
 
 /**
@@ -21,6 +22,8 @@ import java.io.File
 class MenuPackRepository(
     private val builtinAssets: AssetSource,
     private val externalRoot: File? = null,
+    /** vc31：外部数据包首页轻量索引扫描缓存的目录（null = 不缓存）。 */
+    private val homeIndexCacheDir: File? = null,
     private val requestedActivePackId: () -> String? = { null },
 ) {
     var builtinPack: MenuPack = loadBuiltinPack()
@@ -102,8 +105,15 @@ class MenuPackRepository(
      * 再否则内置包。外部包版本不高于内置包时不会生效。
      */
     fun activePack(): MenuPack {
+        val t0 = StartupTrace.nowMs()
         val active = activePacks()
+        val t1 = StartupTrace.nowMs()
         val requested = requestedActivePackId()?.takeIf { it.isNotBlank() }
+        val t2 = StartupTrace.nowMs()
+        StartupTrace.markExtra(
+            "pack_active_resolve",
+            "available=${t1 - t0}ms requested=${t2 - t1}ms count=${active.size}",
+        )
         if (requested != null) {
             active.firstOrNull { it.packId == requested }?.let { return it }
         }
@@ -125,6 +135,8 @@ class MenuPackRepository(
             source = sourceFor(pack),
             files = pack.manifest.files,
             defaultSourceId = pack.primarySourceId,
+            homeCacheDir = homeIndexCacheDir,
+            homeCacheKey = "${pack.packId}-v${pack.packVersion}",
         )
 
     /**
@@ -185,12 +197,54 @@ class MenuPackRepository(
         return ActivePackLoad(builtinPack, repo, fellBackToBuiltin = true, fallbackReason = reason, attemptedPack = attempted)
     }
 
+    /**
+     * vc30：快速解析活动包（只读清单 / 做结构校验并打开仓库，**不**在调用线程解析 recipes.json / search-index）：
+     * - 外部包结构不合法（schemaVersion / 必需文件缺失 / minAppVersion 不满足）→ 与 [loadActiveRepository] 一样直接回落内置包；
+     * - 外部包结构合法但 JSON 内容损坏 → 先返回该外部包仓库，页面首屏加载失败时由 Application 回退内置包（同回落语义）；
+     * - 内置包 → 直接打开仓库（首页走 `preloadHome()` 轻量索引，全量目录由首帧后后台补齐）。
+     * 需要「解析成功才算可用」的调用方（切换 / 回滚数据包、PackUpdateCoordinator）仍走完整版 [loadActiveRepository]。
+     */
+    fun loadActiveRepositoryFast(appVersionCode: Int = Int.MAX_VALUE): ActivePackLoad {
+        val t0 = StartupTrace.nowMs()
+        val requested = activePack()
+        val tActive = StartupTrace.nowMs()
+        if (!requested.isBuiltin) {
+            val invalid = validatePack(requested, appVersionCode)
+            val tValidate = StartupTrace.nowMs()
+            if (invalid != null) {
+                return fallbackToBuiltinFast(
+                    requested,
+                    "${requested.packId} v${requested.packVersion} 不可用：$invalid",
+                )
+            }
+            val repo = openRepository(requested)
+            val tOpen = StartupTrace.nowMs()
+            StartupTrace.markExtra(
+                "pack_active_fast_done",
+                "active=${tActive - t0}ms validate=${tValidate - tActive}ms open=${tOpen - tValidate}ms pack=${requested.packId} v${requested.packVersion}",
+            )
+            return ActivePackLoad(requested, repo, false, null)
+        }
+        return ActivePackLoad(builtinPack, openRepository(builtinPack), false, null)
+    }
+
+    private fun fallbackToBuiltinFast(attempted: MenuPack, reason: String): ActivePackLoad {
+        val repo = openRepository(builtinPack)
+        return ActivePackLoad(builtinPack, repo, fellBackToBuiltin = true, fallbackReason = reason, attemptedPack = attempted)
+    }
+
     private fun readManifest(source: AssetSource, path: String): MenuPackManifest? {
         if (!source.exists(path)) return null
-        return runCatching {
+        val t0 = StartupTrace.nowMs()
+        val manifest = runCatching {
             val text = source.open(path).use { it.readBytes().toString(Charsets.UTF_8) }
             HowToCookJson.decodeFromString(MenuPackManifest.serializer(), text)
         }.getOrNull()
+        StartupTrace.markExtra(
+            "pack_manifest_read",
+            "path=$path dur=${StartupTrace.nowMs() - t0}ms ok=${manifest != null}",
+        )
+        return manifest
     }
 
     companion object {

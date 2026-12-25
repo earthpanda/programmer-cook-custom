@@ -36,7 +36,7 @@ data class PanelItem(
     val progress: Double? = null,
 )
 
-/** 面板卡片里用到的菜品信息（v2 映射：今晚吃什么 lead + 今日推荐 / 继续做饭叠卡 + 分类 / 快捷入口列表）。 */
+/** 面板卡片里用到的菜品信息（v2 映射：今晚吃什么 lead + 今日推荐 / 早餐叠卡 + 分类 / 快捷入口列表）。 */
 data class PanelDish(
     val name: String,
     val difficulty: Int = 0,
@@ -58,10 +58,9 @@ data class PanelInputs(
     val activityComponent: String,
     val daily: PanelDish? = null,
     val tonight: PanelDish? = null,
-    val continueDish: PanelDish? = null,
-    val continueStep: Int = 0,
-    val continueTotal: Int = 0,
-    val continuePercent: Int = 0,
+    /** 0.5.0 起第 3 张叠卡改为「早餐」分类卡（原第 3 张叠卡随旧逐步引导模式一起删除）：真实计数与封面 URI。 */
+    val breakfastCount: Int = 0,
+    val breakfastCoverUri: String? = null,
     val categories: List<PanelCategoryInput> = emptyList(),
     /** 快捷卡「全部菜谱」：菜谱总数（真实计数）与封面 URI。 */
     val catalogCount: Int = 0,
@@ -76,7 +75,10 @@ data class PanelInputs(
 /**
  * 9 卡快照构建（v2 映射，1/2/3/3）：
  * 1 主卡「今晚吃什么」（真实封面 + 菜名 + 难度 / `约 N 大卡（估算）`，`howtocooktv://tonight`）；
- * 2、3 叠卡「今日推荐」（与首页 Hero 同 `yyyyMMdd` 种子，`howtocooktv://daily`）、「继续做饭」（有进度 `菜名 · 步骤 x/y · 92%`，无进度静态兜底）；
+ * 2、3 叠卡「今日推荐」（与首页 Hero 同 `yyyyMMdd` 种子，`howtocooktv://daily`）、
+ *   「早餐」分类卡（0.5.0 整改①：原第 3 张叠卡随旧逐步引导模式一起删除，改为「早餐」分类卡，
+ *   标题「早餐」、副标题 `元气开场 · N 道`（真实计数）、封面用早餐代表菜、`howtocooktv://category/breakfast`，
+ *   槽位 / 叠卡样式 / showCaption 与改动前完全一致）；
  * 4–6 列表（group=分类）「荤菜 / 素菜 / 汤与粥」（真实数量，`howtocooktv://category/<key>`）；
  * 7–9 列表（group=快捷入口）「全部菜谱 / 我的收藏 / 最近观看」（0.2.8 口径更新：快捷第 1 项为「全部菜谱」→ `howtocooktv://catalog`，
  * 不暴露食材推荐入口；收藏 / 最近显示真实本地计数）。
@@ -91,6 +93,10 @@ object PanelSnapshotBuilder {
     const val MAX_ITEMS = 9
     const val GROUP_CATEGORY = "分类"
     const val GROUP_SHORTCUT = "快捷入口"
+    /** 第 3 张叠卡（原进度卡槽位）：「早餐」分类卡。 */
+    const val BREAKFAST_ID = "breakfast"
+    const val BREAKFAST_TITLE = "早餐"
+    const val BREAKFAST_SUBTITLE_LEAD = "元气开场"
 
     /** 第 3 列分类槽位（v2 映射：荤菜 / 素菜 / 汤与粥）。 */
     val CATEGORY_SLOTS: List<Pair<String, String>> = listOf(
@@ -248,23 +254,21 @@ object PanelSnapshotBuilder {
             actionId = DeepLinks.ACTION_DAILY,
         )
 
-        // 3) 叠卡：继续做饭（有进度：步骤 x/y · 92%；无进度：静态兜底）
-        val cont = inputs.continueDish
-        val continueSubtitle = when {
-            cont != null && inputs.continueTotal > 0 ->
-                "${cont.name} · 步骤 ${inputs.continueStep.coerceIn(1, inputs.continueTotal)}/${inputs.continueTotal} · " +
-                    "${inputs.continuePercent.coerceIn(0, 100)}%"
-            cont != null -> cont.name
-            else -> "还没有在做的菜"
+        // 3) 叠卡：早餐分类卡（0.5.0：替换原进度卡槽位；真实计数 + 早餐代表封面 + 分类深链）
+        val breakfastCount = inputs.breakfastCount.coerceAtLeast(0)
+        val breakfastSubtitle = if (breakfastCount > 0) {
+            "$BREAKFAST_SUBTITLE_LEAD · $breakfastCount 道"
+        } else {
+            BREAKFAST_SUBTITLE_LEAD
         }
         items += PanelItem(
-            id = "continue",
-            title = "继续做饭",
-            subtitle = clean(continueSubtitle, MAX_SUBTITLE),
-            image = allowedImage(cont?.coverCardUri) ?: fallback,
+            id = BREAKFAST_ID,
+            title = BREAKFAST_TITLE,
+            subtitle = clean(breakfastSubtitle, MAX_SUBTITLE),
+            image = allowedImage(inputs.breakfastCoverUri) ?: fallback,
             showCaption = true,
             activity = act,
-            actionId = DeepLinks.ACTION_CONTINUE,
+            actionId = DeepLinks.categoryAction(BREAKFAST_ID),
         )
 
         // 4–6) 分类列表：荤菜 / 素菜 / 汤与粥（group=分类）

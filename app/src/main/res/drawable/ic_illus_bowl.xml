@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 首页背景小插图 · 热汤碗（暖棕线描 #B88F6A，96×96 viewBox；透明度由 ImageView.alpha 控制，不参与焦点 / 点击）。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="27dp"
+    android:height="27dp"
+    android:viewportWidth="96"
+    android:viewportHeight="96">
+    <path
+        android:pathData="M18,44 h60 a30,30 0 0,1 -60,0 z"
+        android:fillColor="#00000000"
+        android:strokeColor="#B88F6A"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M18,44 h60"
+        android:fillColor="#00000000"
+        android:strokeColor="#B88F6A"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M34,33 c-4,-6 4,-10 0,-16"
+        android:fillColor="#00000000"
+        android:strokeColor="#B88F6A"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M48,31 c-4,-6 4,-10 0,-16"
+        android:fillColor="#00000000"
+        android:strokeColor="#B88F6A"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M62,33 c-4,-6 4,-10 0,-16"
+        android:fillColor="#00000000"
+        android:strokeColor="#B88F6A"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

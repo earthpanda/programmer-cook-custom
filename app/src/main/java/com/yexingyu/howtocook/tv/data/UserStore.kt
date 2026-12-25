@@ -46,18 +46,17 @@ class AtomicFileBackend(private val file: File) : StorageBackend {
 }
 
 /**
- * 收藏 / 最近观看 / 做饭进度的本地仓库。线程安全（方法级同步），纯 Kotlin，可在 JVM 单测里直接跑。
+ * 收藏 / 最近观看 / 今晚菜单的本地仓库。线程安全（方法级同步），纯 Kotlin，可在 JVM 单测里直接跑。
  *
  * 约定：
  * - 所有方法的键都是全局键 `uid = sourceId + ':' + id`（[Recipe.uid]），不是裸 id；
- * - 收藏、最近观看、进度都放在同一个 [UserState] 里，每次变更后整体落盘；
+ * - 收藏、最近观看、今晚菜单都放在同一个 [UserState] 里，每次变更后整体落盘；
  * - 「最近观看」最多保留 [MAX_RECENTS] 条，最近的在最前；
- * - 做饭进度挂在对应的最近观看条目上（`stepIndex / stepTotal / percent`），
- *   做完或放弃时调用 [clearProgress]（条目仍留在最近观看里）；
  * - 兼容 0.2.0 之前的旧状态文件（只有 `recipeId` 字段）：读取时自动迁移成
  *   `howtocook:<recipeId>`，下次落盘不再写旧字段；
- * - 0.4.0 起同一个 [UserState] 还存「今晚菜单」[tonightMenuUids]（uid 列表，加入顺序）
- *   与语音播报开关 [speakEnabled]（默认关）；旧 JSON 缺这两个字段时按默认值解码，不丢既有数据。
+ * - 0.5.0 整改①（删除整套做饭模式）：移除了做饭进度读写 / 恢复（`updateProgress` / `clearProgress` /
+ *   `progressOf` / `inProgressRecents`）与 `keepScreenOn` / `speakEnabled` 设置；旧 JSON 里的
+ *   `stepIndex` / `stepTotal` / `percent` / `settings` 由 [HowToCookJson] 忽略，读取不崩、既有数据不丢。
  */
 class UserStore(
     private val backend: StorageBackend,
@@ -88,9 +87,6 @@ class UserStore(
                 RecentEntry(
                     uid = SourceIds.uidOf(SourceIds.DEFAULT, entry.recipeId),
                     viewedAt = entry.viewedAt,
-                    stepIndex = entry.stepIndex,
-                    stepTotal = entry.stepTotal,
-                    percent = entry.percent,
                 )
             } else {
                 entry
@@ -158,7 +154,7 @@ class UserStore(
     @Synchronized
     fun recentCount(): Int = state.recents.size
 
-    /** 打开详情 / 观看记录：移到最前并刷新时间，保留该菜谱未完成的做饭进度。 */
+    /** 打开详情 / 观看记录：移到最前并刷新时间。 */
     @Synchronized
     fun markViewed(uid: String) {
         if (uid.isBlank()) return
@@ -170,56 +166,10 @@ class UserStore(
         persist()
     }
 
-    /** 写入做饭进度（[stepIndex] 为 0 基下标）。同时把该菜谱移到最近观看最前。 */
-    @Synchronized
-    fun updateProgress(uid: String, stepIndex: Int, stepTotal: Int) {
-        if (uid.isBlank() || stepTotal <= 0) return
-        val now = clock()
-        val clamped = stepIndex.coerceIn(0, stepTotal - 1)
-        val percent = (((clamped + 1) * 100) / stepTotal).coerceIn(0, 100)
-        val entry = RecentEntry(
-            uid = uid,
-            viewedAt = now,
-            stepIndex = clamped,
-            stepTotal = stepTotal,
-            percent = percent,
-        )
-        val rest = state.recents.filterNot { it.uid == uid }
-        state = state.copy(recents = (listOf(entry) + rest).take(MAX_RECENTS))
-        persist()
-    }
-
-    /** 做完 / 放弃后清除做饭进度（条目仍保留在最近观看里）。 */
-    @Synchronized
-    fun clearProgress(uid: String) {
-        val existing = state.recents.firstOrNull { it.uid == uid } ?: return
-        if (!existing.hasProgress) return
-        val updated = existing.copy(stepIndex = null, stepTotal = null, percent = null)
-        state = state.copy(recents = state.recents.map { if (it.uid == uid) updated else it })
-        persist()
-    }
-
-    @Synchronized
-    fun inProgressRecents(): List<RecentEntry> = state.recents.filter { it.hasProgress }
-
-    @Synchronized
-    fun progressOf(uid: String): RecentEntry? =
-        state.recents.firstOrNull { it.uid == uid && it.hasProgress }
-
     @Synchronized
     fun clearRecents() {
         if (state.recents.isEmpty()) return
         state = state.copy(recents = emptyList())
-        persist()
-    }
-
-    @Synchronized
-    fun keepScreenOn(): Boolean = state.settings.keepScreenOn
-
-    @Synchronized
-    fun setKeepScreenOn(enabled: Boolean) {
-        if (state.settings.keepScreenOn == enabled) return
-        state = state.copy(settings = state.settings.copy(keepScreenOn = enabled))
         persist()
     }
 
@@ -265,18 +215,6 @@ class UserStore(
     fun clearTonightMenu() {
         if (state.tonightMenu.isEmpty()) return
         state = state.copy(tonightMenu = emptyList())
-        persist()
-    }
-
-    // ---- 0.4.0 做法语音播报开关（默认关）----
-
-    @Synchronized
-    fun speakEnabled(): Boolean = state.settings.speakEnabled
-
-    @Synchronized
-    fun setSpeakEnabled(enabled: Boolean) {
-        if (state.settings.speakEnabled == enabled) return
-        state = state.copy(settings = state.settings.copy(speakEnabled = enabled))
         persist()
     }
 

@@ -7,7 +7,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
-/** 收藏 / 最近观看 / 做饭进度 / 设置 的本地存储单测（JVM，内存后端 + 临时文件后端）。 */
+/**
+ * 收藏 / 最近观看 / 今晚菜单 的本地存储单测（JVM，内存后端 + 临时文件后端）。
+ * 0.5.0 整改①：做饭进度（stepIndex / stepTotal / percent）、keepScreenOn、speakEnabled 已删除；
+ * 这里额外固化「旧 JSON 带这些字段仍能正常读取、不崩、且再次落盘时不再写旧字段」。
+ */
 class UserStoreTest {
 
     private var now = 1_000_000L
@@ -59,59 +63,14 @@ class UserStoreTest {
     }
 
     @Test
-    fun progressUpdateMovesToFrontAndComputesPercent() {
-        now = 100
-        store.markViewed("a")
-        store.updateProgress("a", 0, 13)
-        var entry = store.progressOf("a")!!
-        assertTrue(entry.hasProgress)
-        assertEquals(1, entry.stepNumber)
-        assertEquals(13, entry.stepTotal)
-        assertEquals(7, entry.percent) // (0+1)/13 = 7%
-
-        store.updateProgress("a", 11, 13)
-        entry = store.progressOf("a")!!
-        assertEquals(12, entry.stepNumber)
-        assertEquals(92, entry.percent) // (11+1)/13 = 92%
-
-        assertEquals(1, store.inProgressRecents().size)
-        assertEquals(listOf("a"), store.inProgressRecents().map { it.uid })
-
-        // 观看不清进度
-        now = 200
-        store.markViewed("a")
-        assertTrue(store.progressOf("a")!!.hasProgress)
-        assertEquals(92, store.progressOf("a")!!.percent)
-
-        // 清除进度后仍在最近观看里
-        store.clearProgress("a")
-        assertNull(store.progressOf("a"))
-        assertTrue(store.inProgressRecents().isEmpty())
-        assertEquals(1, store.recents().size)
-        assertNull(store.recents()[0].stepIndex)
-    }
-
-    @Test
-    fun progressIsClampedAndStepIndexValidated() {
-        store.updateProgress("a", 99, 5)
-        assertEquals(4, store.progressOf("a")!!.stepIndex)
-        assertEquals(100, store.progressOf("a")!!.percent)
-        store.updateProgress("b", -3, 5)
-        assertEquals(0, store.progressOf("b")!!.stepIndex)
-        assertEquals(20, store.progressOf("b")!!.percent)
-        store.updateProgress("c", 0, 0)
-        assertNull(store.progressOf("c"))
-    }
-
-    @Test
-    fun clearRecentsRemovesProgressToo() {
-        store.updateProgress("a", 2, 5)
-        store.updateProgress("b", 0, 3)
-        assertEquals(2, store.inProgressRecents().size)
+    fun clearRecentsEmptiesRecents() {
+        store.markViewed("howtocook:a")
+        store.markViewed("howtocook:b")
+        assertEquals(2, store.recentCount())
         store.clearRecents()
         assertEquals(0, store.recentCount())
-        assertTrue(store.inProgressRecents().isEmpty())
-        assertNull(UserStore(backend) { now }.progressOf("a"))
+        assertTrue(store.recents().isEmpty())
+        assertTrue(UserStore(backend) { now }.recents().isEmpty())
     }
 
     @Test
@@ -132,13 +91,13 @@ class UserStoreTest {
             val file = File(dir, UserStore.STATE_FILE_NAME)
             val s = UserStore(AtomicFileBackend(file)) { 10L }
             s.toggleFavorite("r1")
-            s.updateProgress("r1", 4, 10)
+            s.markViewed("r1")
             assertTrue(file.isFile)
             assertFalse(File(dir, UserStore.STATE_FILE_NAME + ".tmp").exists())
 
             val reloaded = UserStore(AtomicFileBackend(file)) { 10L }
             assertTrue(reloaded.isFavorite("r1"))
-            assertEquals(50, reloaded.progressOf("r1")!!.percent)
+            assertEquals(listOf("r1"), reloaded.recents().map { it.uid })
 
             // 覆盖写入第二次仍然成功（先写 tmp 再替换）
             reloaded.toggleFavorite("r2")
@@ -155,7 +114,7 @@ class UserStoreTest {
 
     @Test
     fun legacyRecipeIdEntriesMigrateToUidKeys() {
-        // 0.2.0 及以前的旧状态文件：只有 recipeId，没有 uid
+        // 0.2.0 及以前的旧状态文件：只有 recipeId，没有 uid；最近观看还带 0.4.0 的做饭进度字段
         val legacy = """
             {
               "schemaVersion": 1,
@@ -172,25 +131,19 @@ class UserStoreTest {
         assertTrue(migrated.isFavorite(favUid))
         assertFalse(migrated.isFavorite("vegetable_dish/拔丝土豆/拔丝土豆"))
         assertEquals(listOf(favUid), migrated.favoriteUids())
-        val progress = migrated.progressOf(recentUid)!!
-        assertTrue(progress.hasProgress)
-        assertEquals(3, progress.stepNumber)
-        assertEquals(50, progress.percent)
+        // 旧进度字段被忽略：最近观看照常迁移，时间保留
+        assertEquals(listOf(recentUid), migrated.recents().map { it.uid })
+        assertEquals(7L, migrated.recents()[0].viewedAt)
 
-        // 迁移后重新落盘：不再写旧 recipeId 字段，只写 uid
+        // 迁移后重新落盘：不再写旧 recipeId 字段，也不再写做饭进度字段，只写 uid
         migrated.markViewed("howtocook:other")
         val raw = legacyBackend.text!!
         assertFalse(raw.contains("\"recipeId\""))
+        assertFalse(raw.contains("\"stepIndex\""))
+        assertFalse(raw.contains("\"stepTotal\""))
+        assertFalse(raw.contains("\"percent\""))
         assertTrue(raw.contains("howtocook:vegetable_dish/拔丝土豆/拔丝土豆"))
         assertEquals(favUid, UserStore(legacyBackend) { 1L }.favoriteUids().first())
-    }
-
-    @Test
-    fun keepScreenOnSettingDefaultsToTrueAndPersists() {
-        assertTrue(store.keepScreenOn())
-        store.setKeepScreenOn(false)
-        assertFalse(store.keepScreenOn())
-        assertFalse(UserStore(backend) { 1L }.keepScreenOn())
     }
 
     @Test
@@ -220,64 +173,61 @@ class UserStoreTest {
         store.clearTonightMenu()
         assertTrue(store.tonightMenuUids().isEmpty())
         assertTrue(UserStore(backend) { now }.tonightMenuUids().isEmpty())
-        assertNull(UserStore(backend) { now }.progressOf("howtocook:b"))
     }
 
     @Test
     fun tonightMenuSetReplacesSanitizesAndDoesNotTouchOtherState() {
         store.toggleFavorite("howtocook:fav")
-        store.updateProgress("howtocook:cook", 1, 4)
+        store.markViewed("howtocook:viewed")
 
         store.setTonightMenu(listOf("howtocook:a", " howtocook:b ", "howtocook:a", "", "  "))
         assertEquals(listOf("howtocook:a", "howtocook:b"), store.tonightMenuUids())
         val reloaded = UserStore(backend) { now }
         assertEquals(listOf("howtocook:a", "howtocook:b"), reloaded.tonightMenuUids())
         assertTrue(reloaded.isFavorite("howtocook:fav"))
-        assertEquals(50, reloaded.progressOf("howtocook:cook")!!.percent)
+        assertEquals(listOf("howtocook:viewed"), reloaded.recents().map { it.uid })
 
-        // 清空今晚菜单不影响收藏 / 最近观看 / 进度
+        // 清空今晚菜单不影响收藏 / 最近观看
         store.clearTonightMenu()
         assertTrue(store.tonightMenuUids().isEmpty())
         assertTrue(store.isFavorite("howtocook:fav"))
         assertEquals(1, store.recentCount())
-        assertEquals(50, store.progressOf("howtocook:cook")!!.percent)
         assertEquals(1, store.favoriteCount())
     }
 
     @Test
-    fun legacyJsonWithoutTonightMenuKeepsFavoritesRecentsAndProgress() {
+    fun legacyJsonWithRemovedProgressAndSettingsStillLoads() {
+        // 0.4.0 的旧状态文件：带做饭进度（stepIndex / stepTotal / percent）、keepScreenOn、speakEnabled，
+        // 且没有 tonightMenu —— 0.5.0 删除这些字段后反序列化必须忽略未知字段、不崩、既有数据不丢
         val legacy = """
             {
               "schemaVersion": 1,
               "favorites": [{"uid": "howtocook:a", "addedAt": 5}],
               "recents": [{"uid": "howtocook:b", "viewedAt": 7,
                            "stepIndex": 2, "stepTotal": 6, "percent": 50}],
-              "settings": {"keepScreenOn": false}
+              "settings": {"keepScreenOn": false, "speakEnabled": true}
             }
         """.trimIndent()
         val legacyBackend = MemoryStorageBackend(legacy)
         val migrated = UserStore(legacyBackend) { 1L }
 
-        // 旧 JSON 缺 tonightMenu / speakEnabled → 默认值，既有状态一个不丢
         assertTrue(migrated.tonightMenuUids().isEmpty())
-        assertFalse(migrated.speakEnabled())
-        assertFalse(migrated.keepScreenOn())
         assertTrue(migrated.isFavorite("howtocook:a"))
-        val progress = migrated.progressOf("howtocook:b")!!
-        assertTrue(progress.hasProgress)
-        assertEquals(3, progress.stepNumber)
-        assertEquals(50, progress.percent)
+        assertEquals(listOf("howtocook:b"), migrated.recents().map { it.uid })
+        assertEquals(7L, migrated.recents()[0].viewedAt)
 
-        // 加一道今晚菜单后落盘：新字段写入，旧字段一起保留
+        // 加一道今晚菜单后落盘：新字段写入，已删除的进度 / 设置字段不再出现，收藏 / 最近保留
         assertTrue(migrated.toggleTonightMenu("howtocook:b"))
         val raw = legacyBackend.text!!
         assertTrue(raw.contains("\"tonightMenu\""))
+        assertFalse(raw.contains("\"settings\""))
+        assertFalse(raw.contains("\"speakEnabled\""))
+        assertFalse(raw.contains("\"keepScreenOn\""))
+        assertFalse(raw.contains("\"stepIndex\""))
         val reloaded = UserStore(legacyBackend) { 1L }
         assertEquals(listOf("howtocook:b"), reloaded.tonightMenuUids())
         assertTrue(reloaded.isFavorite("howtocook:a"))
-        assertEquals(50, reloaded.progressOf("howtocook:b")!!.percent)
-        assertFalse(reloaded.keepScreenOn())
-        assertFalse(reloaded.speakEnabled())
+        assertEquals(1, reloaded.recentCount())
     }
 
     @Test
@@ -299,21 +249,17 @@ class UserStoreTest {
     }
 
     @Test
-    fun speakEnabledDefaultsOffAndPersists() {
-        assertFalse(store.speakEnabled())
-        store.setSpeakEnabled(true)
-        assertTrue(store.speakEnabled())
-        assertTrue(UserStore(backend) { now }.speakEnabled())
-        store.setSpeakEnabled(false)
-        assertFalse(UserStore(backend) { now }.speakEnabled())
-
-        // 与 keepScreenOn / 今晚菜单互不覆盖
-        store.setKeepScreenOn(false)
-        store.setSpeakEnabled(true)
-        store.toggleTonightMenu("howtocook:a")
-        val reloaded = UserStore(backend) { now }
-        assertFalse(reloaded.keepScreenOn())
-        assertTrue(reloaded.speakEnabled())
-        assertEquals(listOf("howtocook:a"), reloaded.tonightMenuUids())
+    fun snapshotExposesStateWithoutRemovedFields() {
+        store.toggleFavorite("howtocook:a")
+        store.markViewed("howtocook:a")
+        val snap = store.snapshot()
+        assertEquals(1, snap.favorites.size)
+        assertEquals(1, snap.recents.size)
+        assertEquals("howtocook:a", snap.recents[0].uid)
+        // 旧进度 / 设置入口已删除：快照只有 schemaVersion / favorites / recents / tonightMenu
+        val raw = HowToCookJson.encodeToString(UserState.serializer(), snap)
+        assertFalse(raw.contains("settings"))
+        assertFalse(raw.contains("stepIndex"))
+        assertNull(store.recents().firstOrNull { it.uid == "howtocook:missing" })
     }
 }

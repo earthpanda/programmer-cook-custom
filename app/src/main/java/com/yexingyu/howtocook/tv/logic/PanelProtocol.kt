@@ -28,11 +28,42 @@ object PanelProtocol {
     const val BUNDLE_COMPONENT = "component"
     const val BUNDLE_MEDIA_GRID = "mediaGrid"
 
+    /** 声明式布局能力字段（3.7.37+ 宿主实发，值为宿主支持的最高布局级别 = 1；缺省 = 不支持）。 */
+    const val BUNDLE_LAYOUT = "layout"
+
+    /** 根节点可用画布宽 / 高（dp；内容区再各减 20 dp 留给焦点环），用于 layout 自适应缩放与画布自检，不用于版本判断。 */
+    const val BUNDLE_LAYOUT_WIDTH_DP = "layoutWidthDp"
+    const val BUNDLE_LAYOUT_HEIGHT_DP = "layoutHeightDp"
+
     // SNAPSHOT Bundle 键
     const val BUNDLE_SNAPSHOT = "snapshot"
 
     const val TEMPLATE_MEDIA_GRID = "media_grid"
     const val TEMPLATE_MEDIA_ROW = "media_row"
+    const val TEMPLATE_LAYOUT = "layout"
+
+    /** 本 App 能生成 `layout` 快照的布局级别（快照里写死 `layout.level = 1`）。 */
+    const val LAYOUT_LEVEL = 1
+
+    /** 宿主声明的 `layout` 能力级别（缺省 / null 视为 0 = 不支持）。 */
+    fun layoutLevel(raw: Int?): Int = raw ?: 0
+
+    fun supportsLayout(raw: Int?): Boolean = layoutLevel(raw) >= LAYOUT_LEVEL
+
+    /**
+     * 按能力字段协商模板（**绝不按版本号**）：
+     * `layout >= 1` → `layout`；否则 `mediaGrid == true` → `media_grid`；否则 `media_row`。
+     * 每次 REQUEST 都重新调用，不缓存上一次结果。
+     */
+    fun selectTemplate(layout: Int?, mediaGridSupported: Boolean): String = when {
+        supportsLayout(layout) -> TEMPLATE_LAYOUT
+        mediaGridSupported -> TEMPLATE_MEDIA_GRID
+        else -> TEMPLATE_MEDIA_ROW
+    }
+
+    /** `layout` 快照构建失败（异常 / 超限 / 自检不通过）时的回退模板：有 `mediaGrid` 回 `media_grid`，否则 `media_row`。 */
+    fun fallbackTemplate(mediaGridSupported: Boolean): String =
+        if (mediaGridSupported) TEMPLATE_MEDIA_GRID else TEMPLATE_MEDIA_ROW
 
     /**
      * 协议校验：只校验 what / protocolMajor / component（= 本包启动 Activity）/ replyTo，不校验 UID。

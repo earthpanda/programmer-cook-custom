@@ -113,27 +113,34 @@ class DetailSourceDialog(
     recipe: Recipe,
 ) : Dialog(context) {
 
-    /** 打开弹层前的焦点控件：关闭后把焦点还回去（不要跳回顶部「开始做饭」）。 */
+    /** 打开弹层前的焦点控件：关闭后把焦点还回去（不要跳回顶部首个按钮）。 */
     private val openerFocus: View? = (context as? Activity)?.currentFocus
     private val scroll: FocusableScrollView
     private val closeButton: TextView
 
     init {
         requestWindowFeature(Window.FEATURE_NO_TITLE)
-        val root = FrameLayout(context).apply { setBackgroundColor(0x99000000.toInt()) }
+        // 遮罩：取主文字 token（深褐）调成半透明，换肤只改 token，不写死黑色字面量
+        val scrim = context.color(R.color.t_1)
+        val root = FrameLayout(context).apply {
+            setBackgroundColor(
+                Color.argb(SCRIM_ALPHA, Color.red(scrim), Color.green(scrim), Color.blue(scrim)),
+            )
+        }
 
         val panel = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            background = TvSurfaces.card(context, 13f)
+            // 弹层面板：与详情两栏同一语言——白卡 + 1px line_1 细线 + 圆角 TvRadii.CARD_DP（走公共主题 API）
+            background = TvSurfaces.card(context, TvRadii.CARD_DP)
             setDesignPadding(22f, 18f, 22f, 16f)
             clipChildren = false
         }
         panel.addView(
-            context.textView(DetailSourceInfo.TITLE, 16f, context.color(R.color.on_surface), bold = true),
+            context.textView(DetailSourceInfo.TITLE, 16f, context.color(R.color.t_1), bold = true),
             linearParams(),
         )
         panel.addView(
-            context.textView(DetailSourceInfo.SUBTITLE, 10.5f, context.color(R.color.on_surface_variant)),
+            context.textView(DetailSourceInfo.SUBTITLE, 10.5f, context.color(R.color.t_3)),
             linearParams(top = 3f),
         )
 
@@ -152,17 +159,17 @@ class DetailSourceDialog(
         }
         DetailSourceInfo.sections(recipe).forEachIndexed { index, section ->
             content.addView(
-                context.textView(section.title, 13.5f, context.color(R.color.on_surface), bold = true),
+                context.textView(section.title, 13.5f, context.color(R.color.t_1), bold = true),
                 linearParams(top = if (index == 0) 2f else 10f, bottom = 2f),
             )
             section.rows.forEach { row ->
                 content.addView(
-                    context.textView(row.label, 10f, context.color(R.color.text_tertiary)),
+                    context.textView(row.label, 10.5f, context.color(R.color.t_3)),
                     linearParams(top = 4f),
                 )
                 content.addView(
-                    context.textView(row.value, 11.5f, context.color(R.color.on_surface)).apply {
-                        setLineSpacing(0f, 1.35f)
+                    context.textView(row.value, 12.5f, context.color(R.color.t_1)).apply {
+                        setLineSpacing(0f, 1.4f)
                     },
                     linearParams(top = 1f),
                 )
@@ -181,15 +188,17 @@ class DetailSourceDialog(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END or Gravity.CENTER_VERTICAL
         }
-        closeButton = Widgets.ghostPill(context, "关闭", 11.5f).apply {
+        closeButton = Widgets.ghostPill(context, "关闭", 12.5f).apply {
             id = View.generateViewId()
+            // 焦点环与文字内边距 ≥ 6 设计 dp（§11.6 焦点框不压字）
+            setDesignPadding(14f, 6f, 14f, 6f)
             setOnClickListener { dismiss() }
         }
         bottomRow.addView(
             closeButton,
             linearParams(
                 width = ViewGroup.LayoutParams.WRAP_CONTENT,
-                height = UiScale.dp(24f),
+                height = UiScale.dp(26f),
             ),
         )
         panel.addView(bottomRow, linearParams(top = 10f))
@@ -222,5 +231,10 @@ class DetailSourceDialog(
                 opener.requestFocus()
             }
         }
+    }
+
+    companion object {
+        /** 遮罩透明度（0–255）：取 `t_1` 深褐 token 压暗底层，浅色主题下也保持温暖色调。 */
+        private const val SCRIM_ALPHA = 153
     }
 }

@@ -44,10 +44,8 @@ class PanelSnapshotTest {
         activityComponent = activity,
         daily = dish("西红柿炒鸡蛋", 2, 252),
         tonight = dish("可乐鸡翅", 3, 960),
-        continueDish = dish("麻婆豆腐", 3, 476),
-        continueStep = 12,
-        continueTotal = 13,
-        continuePercent = 92,
+        breakfastCount = 25,
+        breakfastCoverUri = PanelCoverUris.cardUri(pkg, "covers/手抓饼-480.webp"),
         categories = listOf(
             PanelCategoryInput("meat_dish", "荤菜", 111, PanelCoverUris.cardUri(pkg, "covers/宫保鸡丁-480.webp")),
             PanelCategoryInput("vegetable_dish", "素菜", 65, PanelCoverUris.cardUri(pkg, "covers/酸辣土豆丝-480.webp")),
@@ -100,13 +98,15 @@ class PanelSnapshotTest {
         assertEquals("howtocooktv://daily", daily.actionId)
         assertEquals(true, daily.showCaption)
 
-        // 3 叠卡：继续做饭（步骤 x/y · 百分比）
-        val cont = snap.items[2]
-        assertEquals("continue", cont.id)
-        assertEquals("继续做饭", cont.title)
-        assertEquals("麻婆豆腐 · 步骤 12/13 · 92%", cont.subtitle)
-        assertEquals("howtocooktv://continue", cont.actionId)
-        assertEquals(true, cont.showCaption)
+        // 3 叠卡：早餐分类卡（0.5.0 整改①：替换原继续做饭卡；真实计数 + 分类深链 + 复用叠卡样式）
+        val breakfast = snap.items[2]
+        assertEquals("breakfast", breakfast.id)
+        assertEquals("早餐", breakfast.title)
+        assertEquals("元气开场 · 25 道", breakfast.subtitle)
+        assertEquals("howtocooktv://category/breakfast", breakfast.actionId)
+        assertEquals(true, breakfast.showCaption)
+        assertNull(breakfast.group)
+        assertTrue(breakfast.image!!.startsWith("content://$pkg.covers/cover/card/"))
 
         // 4–6 第 3 列列表：分类（荤菜 / 素菜 / 汤与粥）
         val categories = snap.items.subList(3, 6)
@@ -263,8 +263,9 @@ class PanelSnapshotTest {
         assertEquals("今晚吃什么", snap.items[0].title)
         assertEquals("随机帮我选一道", snap.items[0].subtitle)
         assertEquals("今日推荐", snap.items[1].title)
-        assertEquals("继续做饭", snap.items[2].title)
-        assertEquals("还没有在做的菜", snap.items[2].subtitle)
+        assertEquals("早餐", snap.items[2].title)
+        assertEquals("元气开场", snap.items[2].subtitle)
+        assertEquals("howtocooktv://category/breakfast", snap.items[2].actionId)
         assertEquals(listOf("暂无", "暂无", "暂无"), snap.items.subList(3, 6).map { it.subtitle })
         assertEquals("全部菜谱", snap.items[6].title)
         assertEquals("全部分类", snap.items[6].subtitle)
