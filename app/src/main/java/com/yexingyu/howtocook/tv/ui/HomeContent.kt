@@ -7,6 +7,7 @@ import com.yexingyu.howtocook.tv.logic.RecipeFilters
 import com.yexingyu.howtocook.tv.logic.RecipeMeta
 import com.yexingyu.howtocook.tv.logic.TableCourse
 import com.yexingyu.howtocook.tv.logic.TableDish
+import kotlin.math.roundToInt
 
 /** 首页「按场景找」的一个内容行（纯数据，便于单测）：筛选（filter）或分类（categoryKey）二选一。 */
 data class HomeScene(
@@ -53,13 +54,13 @@ object HomeContent {
     const val CONTENT_TOP_GAP_DP = 0f
 
     /** vc28：区块之间的竖向节奏 = 区块头 margin-top（vc36 UI-005：区块头内自带上下字形留白，外间距收至 0dp）。 */
-    const val SECTION_GAP_DP = 0f
+    const val SECTION_GAP_DP = 1.5f
 
     /**
      * vc36 UI-005：Noto Serif SC 20sp 在 `applySafeTitle`（includeFontPadding=true）下实测行盒约 55dp
      * （含上下各 ~11.5dp 不可见 font padding），用负竖向 margin 收回不可见留白，保留 32dp 字形安全高而不挤出首屏。
      */
-    const val SECTION_HEAD_TRIM_V_DP = 11.5f
+    const val SECTION_HEAD_TRIM_V_DP = 16f
 
     // ---- vc28 区块头（宋韵食帖 ⑤）：朱砂序号 壹/贰… + 1dp 竖杠 + 宋体 600 标题 + 无衬线副标题 + 细双线拉通 + 右侧小按钮 ----
     const val SECTION_ORD_SP = 16f
@@ -335,13 +336,13 @@ object HomeContent {
     const val HERO_FACT_DIVIDER_SIDE_DP = 9f
     const val HERO_FACT_DIVIDER_H_DP = 11f
     const val HERO_FACT_DIVIDER_DP = HERO_FACT_DIVIDER_SIDE_DP * 2f + 0.5f
-    const val HERO_FACT_TOP_DP = 2f
+    const val HERO_FACT_TOP_DP = 3f
     const val HERO_STARS_SP = 11f
     const val HERO_STARS_LETTER_SPACING = 1.5f / 11f
 
     /** 简介 12 设计 sp（24px）≤ 2 行截断，行高 1.6（CJK 字形 1.3 em → 倍率 1.23），上距 5 设计 dp（10px）。 */
     const val HERO_SUMMARY_SP = 12f
-    const val HERO_SUMMARY_TOP_DP = 3f
+    const val HERO_SUMMARY_TOP_DP = 4f
     const val HERO_SUMMARY_LINE_FACTOR = 1.15f
 
     /** 按钮行：主按钮「看做法」= 墨 #2A1C12 实底 + #FCF6EA 字、次按钮「换一道」= 透明 + 1px #C6B292；高 28 设计 dp、圆角 4 设计 dp、字 13 设计 sp 粗体。 */
@@ -620,22 +621,44 @@ object HomeContent {
     const val FOCUS_VISIBLE_MARGIN_DP = 4f
 
     /**
-     * 聚焦可见安全带（设计 dp，纯函数）：`[顶栏下缘 / 滚动容器上缘取大 + 余量, min(滚动容器下缘, 提示条上缘) − 余量]`。
+     * 聚焦可见安全带（设计 dp，纯函数）：`[顶栏下缘 / 滚动容器上缘取大 + 余量, min(滚动容器下缘, 底部裁剪界) − 余量]`。
      *
-     * 首页实际值：顶栏下缘 = [TopNavBar] CONTENT_TOP_DP 52、滚动容器上缘 = 52、滚动容器下缘 = 540 − 38 = 502、
-     * 提示条上缘 = 540 − HINT_BAR_HEIGHT_DP 28 = 512 → 安全带 = [56, 498]（距提示条上缘 14 设计 dp ≥ 4）
-     * → 聚焦卡底边最多落到 498，不会被提示条 / 滚动裁剪切掉（vc17 实测「约 40 分钟…」被切半行的修复点）。
+     * 首页实际值：顶栏下缘 = [TopNavBar] CONTENT_TOP_DP 52、滚动容器上缘 = 52、滚动容器下缘 = 540 − 27 = 513
+     * → 安全带 = [56, 509] → 聚焦卡底边最多落到 509，不会被滚动裁剪切掉。
      */
     fun focusSafeBandDp(
         scrollTop: Float,
         scrollBottom: Float,
         topBarBottom: Float,
-        hintBarTop: Float,
+        bottomClipDp: Float = scrollBottom,
         margin: Float = FOCUS_VISIBLE_MARGIN_DP,
     ): Pair<Float, Float> {
         val safeTop = maxOf(scrollTop, topBarBottom) + margin
-        val safeBottom = minOf(scrollBottom, hintBarTop) - margin
+        val safeBottom = minOf(scrollBottom, bottomClipDp) - margin
         return safeTop to safeBottom
+    }
+
+    /**
+     * 计算把焦点元素居中放进滚动视口所需的目标滚动偏移（单位由调用方统一：px 或设计 dp）。
+     *
+     * - [itemStart]: 元素在内容坐标系中的起点（纵向为相对内容顶部的 top，横向为相对内容左边的 left）。
+     * - [itemSize]: 元素自身尺寸（height 或 width）。
+     * - [viewportSize]: 滚动容器可见视口尺寸（height 或 width）。
+     * - [contentSize]: 滚动容器内唯一子视图的总尺寸（`child.height` 或 `child.width`）。
+     *
+     * 目标偏移 = `itemStart + itemSize / 2f - viewportSize / 2f`，并自然钳位到
+     * `[0, maxOf(0f, contentSize - viewportSize)]`。内容未超出视口（`maxScroll == 0`）或尺寸非正时返回 `0`。
+     */
+    fun centeredScrollOffset(
+        itemStart: Float,
+        itemSize: Float,
+        viewportSize: Float,
+        contentSize: Float,
+    ): Int {
+        if (viewportSize <= 0f || itemSize <= 0f || contentSize <= viewportSize) return 0
+        val maxScroll = (contentSize - viewportSize).coerceAtLeast(0f)
+        val raw = itemStart + itemSize / 2f - viewportSize / 2f
+        return raw.coerceIn(0f, maxScroll).roundToInt()
     }
 
     /** 内容行菜品卡的估算高度（设计 dp）：图 86 + 4 + 菜名行 ≈ 14.3 + 1 + 副信息行 ≈ 11.7 + 底内边距 9 ≈ 126。 */
@@ -686,24 +709,30 @@ object HomeContent {
             HERO_ACTIONS_TOP_DP + HERO_BUTTON_HEIGHT_DP,
     )
 
+    /** 实机校准：区块头 LinearLayout 含 Noto Serif 20sp 上下不可见留白后的实测高度 48 设计 dp（96px）。 */
+    const val SECTION_HEAD_REAL_HEIGHT_DP = 48f
+
+    /** 实机校准：首排菜品卡顶缘到 meta 行盒底的实测距离 115.5 设计 dp（231px）。 */
+    const val DISH_CARD_META_HEIGHT_DP = 115.5f
+
     /**
      * 首屏（初始焦点「看做法」、页面未滚动）「30 分钟内」首行卡片 **meta 行盒底**（设计 dp），实机校准式：
-     * 内容顶 52 + 顶间距 + Hero 实高 + 区间距 + 一桌菜头 22 + 头行距 + 桌菜卡 52
-     * + 区间距 + 内容行头 22 + 行顶 + hsv 上下 3 + 卡片高估 122 − 卡底内边距 9。
-     * vc28b 校准：52+3+214+9+22+3+52+9+22+3+3+131−9 = 512（盒底）→ 实机 meta 字形底 ≈ 505~506 ✓。
-     * vc28c 预期：52+2+206+8+22+2+52+8+22+2+3+122−9 = **492**（盒底）→ 字形底 ≈ 489 设计 dp = **978px** ≤ 990px。
+     * 内容顶 52 + 顶间距 + Hero 实高 + 区间距 + 实机区块头(48 − trim) + 头行距 + 桌菜卡 52
+     * + 区间距 + 实机区块头(48 − trim) + 行顶 + hsv 上下 2 + 实测卡顶到 meta 底 115.5。
      */
-    fun firstScreenMetaBottomDp(heroHeightDp: Float = heroHeightEstimateDp()): Float =
-        52f + CONTENT_TOP_GAP_DP + heroHeightDp + SECTION_GAP_DP + SECTION_HEAD_HEIGHT_DP + TABLE_ROW_TOP_DP +
-            TABLE_CARD_HEIGHT_DP + SECTION_GAP_DP + SECTION_HEAD_HEIGHT_DP + DISH_ROW_TOP_DP + DISH_ROW_PAD_V_DP +
-            DISH_CARD_HEIGHT_ESTIMATE_DP - DISH_CARD_PAD_BOTTOM_DP
+    fun firstScreenMetaBottomDp(heroHeightDp: Float = heroHeightEstimateDp()): Float {
+        val effectiveHeadDp = SECTION_HEAD_REAL_HEIGHT_DP - SECTION_HEAD_TRIM_V_DP
+        return 52f + CONTENT_TOP_GAP_DP + heroHeightDp + SECTION_GAP_DP + effectiveHeadDp + TABLE_ROW_TOP_DP +
+            TABLE_CARD_HEIGHT_DP + SECTION_GAP_DP + effectiveHeadDp + DISH_ROW_TOP_DP + DISH_ROW_PAD_V_DP +
+            DISH_CARD_META_HEIGHT_DP
+    }
 
     /** 首屏「30 分钟内」首行卡片底（含底部内边距 9）估算（设计 dp）。 */
     fun firstScreenCardBottomDp(heroHeightDp: Float = heroHeightEstimateDp()): Float =
         firstScreenMetaBottomDp(heroHeightDp) + DISH_CARD_PAD_BOTTOM_DP
 
-    /** 首屏 meta 行的安全下界（设计 dp）= 滚动视口下缘 502（540 − 底让出 38）− 焦点安全余量 4 = 498。 */
-    const val FIRST_SCREEN_SAFE_BOTTOM_DP = 502f - FOCUS_VISIBLE_MARGIN_DP
+    /** 首屏 meta 行的安全下界（设计 dp）= 滚动视口下缘 513（540 − 底让出 27）− 焦点安全余量 4 = 509。 */
+    const val FIRST_SCREEN_SAFE_BOTTOM_DP = 513f - FOCUS_VISIBLE_MARGIN_DP
 
     /** vc28c 主盒目标：meta 字形底 ≤ 495 设计 dp（990px，提示条 1002px 之上，留 ≥ 6px）。 */
     const val FIRST_SCREEN_META_TARGET_DP = 495f
@@ -933,50 +962,6 @@ object HomeContent {
     /** 首页默认焦点 = Hero 主操作「看做法」（不在顶栏）。 */
     const val DEFAULT_FOCUS_TAG = FOCUS_TAG_HERO_DETAIL
 
-    const val HINT_OK_DETAIL = "看做法"
-    const val HINT_OK_SHUFFLE = "换一道"
-    const val HINT_OK_TABLE = "打开菜谱"
-    const val HINT_OK_DISH = "打开菜谱"
-    const val HINT_OK_TIP = "查看技巧"
-    const val HINT_OK_NAV = "打开"
-    const val HINT_OK_BANNER_UPDATE = "更新"
-    const val HINT_OK_BANNER_LATER = "稍后"
-    /** vc32（G-10）：顶栏焦点时 ↓ 去的本页内容说明（首页 = 菜品内容区）。 */
-    const val HINT_NAV_DOWN = "看菜品"
-
-    /**
-     * 当前焦点对应的 OK 文案（提示条必须跟着焦点走）：
-     * 默认 / Hero「看做法」→ `看做法`；「换一道」→ `换一道`；一桌菜卡 → `打开菜谱`；换一桌 / 清空 → 对应药丸文案；
-     * 内容行菜品卡 → `打开菜谱`；小技巧 → `查看技巧`；顶栏 tab / 齿轮 → `打开`；更新提示条 → `更新` / `稍后`。
-     */
-    fun okHint(tag: String?, tableActionLabel: String = TABLE_REPLACE_LABEL): String = when {
-        tag == null || tag == FOCUS_TAG_HERO_DETAIL -> HINT_OK_DETAIL
-        tag == FOCUS_TAG_HERO_SHUFFLE -> HINT_OK_SHUFFLE
-        tag == FOCUS_TAG_TABLE_ACTION -> tableActionLabel
-        tag.startsWith(FOCUS_TAG_TABLE_PREFIX) -> HINT_OK_TABLE
-        tag.startsWith(FOCUS_TAG_DISH_PREFIX) -> HINT_OK_DISH
-        tag == FOCUS_TAG_TIP -> HINT_OK_TIP
-        tag == FOCUS_TAG_BANNER_UPDATE -> HINT_OK_BANNER_UPDATE
-        tag == FOCUS_TAG_BANNER_LATER -> HINT_OK_BANNER_LATER
-        tag.startsWith(FOCUS_TAG_NAV_PREFIX) -> HINT_OK_NAV
-        else -> HINT_OK_DETAIL
-    }
-
-    /**
-     * 首页底部提示条：内容区 = 方向键 / OK（随焦点变化）/ BACK；
-     * vc32（G-10）：顶栏焦点（`nav:*`）统一走 [HintBarSpec.navHints]「方向键 停留切换 · ↓ 看菜品 · BACK 返回」。
-     */
-    fun hintHints(tag: String?, tableActionLabel: String = TABLE_REPLACE_LABEL): List<Pair<String, String>> =
-        if (tag != null && tag.startsWith(FOCUS_TAG_NAV_PREFIX)) {
-            HintBarSpec.navHints(HINT_NAV_DOWN)
-        } else {
-            listOf(
-                "方向键" to "浏览 / 选择",
-                "OK" to okHint(tag, tableActionLabel),
-                "BACK" to "返回",
-            )
-        }
-
     /**
      * 回到首页后的焦点目标（焦点必须与当前页面 = 推荐同步）：
      * - 焦点停在顶栏（如从分类 / 收藏 / 搜索返回时残留的 `nav:catalog`）→ 主内容默认焦点 `hero_detail`；
@@ -993,4 +978,73 @@ object HomeContent {
     /** 是否为主内容区的焦点 tag（顶栏 / 更新提示条不算）。 */
     fun isContentTag(tag: String): Boolean =
         !tag.startsWith(FOCUS_TAG_NAV_PREFIX) && !tag.startsWith(FOCUS_TAG_BANNER_PREFIX)
+
+    /** 是否为首页焦点记忆的卡片/小技巧条目（排除路过动作按钮 hero_detail / hero_shuffle / table-action）。 */
+    fun isMemoryCardTag(tag: String?): Boolean =
+        tag != null && (
+            tag.startsWith(FOCUS_TAG_DISH_PREFIX) ||
+                tag.startsWith(FOCUS_TAG_TABLE_PREFIX) ||
+                tag == FOCUS_TAG_TIP
+            )
+
+    /** 一桌菜横向行的行键（与场景行 `"dish:<sceneKey>"` 隔离，互不冲突）。 */
+    const val ROW_KEY_TABLE = "table"
+
+    /** 从菜品卡 tag（`dish:<sceneKey>:<index>`）提取场景 key；非菜品卡返回 null。 */
+    fun rowKeyForDishTag(tag: String?): String? {
+        if (tag == null || !tag.startsWith(FOCUS_TAG_DISH_PREFIX)) return null
+        val rest = tag.removePrefix(FOCUS_TAG_DISH_PREFIX)
+        val sep = rest.lastIndexOf(':')
+        if (sep <= 0 || sep == rest.lastIndex) return null
+        return rest.substring(0, sep)
+    }
+
+    /** 提取横向内容行（5 个场景行 + 一桌菜）的行键；非行内卡片（Hero / 顶栏 / 小技巧 / 动作按钮）返回 null。 */
+    fun rowKeyForTag(tag: String?): String? = when {
+        tag == null -> null
+        tag.startsWith(FOCUS_TAG_DISH_PREFIX) -> rowKeyForDishTag(tag)?.let { "dish:$it" }
+        tag.startsWith(FOCUS_TAG_TABLE_PREFIX) -> ROW_KEY_TABLE
+        else -> null
+    }
+
+    /**
+     * 首页横向内容行的会话级焦点记忆（纯逻辑，可单测）：
+     * 记住每一行最后一次聚焦的卡片 tag；上下跨行或从「今日小技巧」↑ 返回某行时，
+     * 优先回到该行上次记住的卡片，而不是几何最近列。
+     * 与跨页面持久化的 `lastContentFocusTag` / `UserStore.focusMemory` 独立，互不干扰。
+     */
+    class RowFocusMemory {
+        private val rowToTag = HashMap<String, String>()
+
+        /** 记录一次焦点落点；非行内卡片 tag（如 Hero / 顶栏 / 小技巧 / 动作按钮）自动忽略。 */
+        fun record(tag: String?) {
+            val rowKey = rowKeyForTag(tag) ?: return
+            if (tag != null) rowToTag[rowKey] = tag
+        }
+
+        /** 读取某行上次记住的卡片 tag（无记录返回 null）。 */
+        fun rememberedTag(rowKey: String): String? = rowToTag[rowKey]
+
+        /**
+         * 上下跨行（或从「今日小技巧」↑ 返回最后一行）时解析目标卡片 tag：
+         * 优先返回 [targetRowKey] 记住的合法卡片；无记忆或记住的卡片已不可用时才退回 [geometricTargetTag]。
+         */
+        fun resolveVerticalTarget(
+            targetRowKey: String?,
+            geometricTargetTag: String?,
+            isValidTag: (String) -> Boolean,
+        ): String? {
+            val remembered = targetRowKey?.let { rowToTag[it] }
+            if (remembered != null && isValidTag(remembered)) {
+                return remembered
+            }
+            return geometricTargetTag?.takeIf(isValidTag)
+        }
+
+        fun clear() {
+            rowToTag.clear()
+        }
+
+        fun snapshot(): Map<String, String> = rowToTag.toMap()
+    }
 }

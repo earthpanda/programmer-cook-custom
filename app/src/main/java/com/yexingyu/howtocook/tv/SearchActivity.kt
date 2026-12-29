@@ -1,5 +1,6 @@
 package com.yexingyu.howtocook.tv
 
+import com.yexingyu.howtocook.tv.data.RecipeCatalog
 import android.content.Context
 import android.content.Intent
 import android.graphics.Canvas
@@ -24,6 +25,9 @@ import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.lifecycle.lifecycleScope
 import com.yexingyu.howtocook.tv.data.CategorySummary
+import com.yexingyu.howtocook.tv.data.FocusMemory
+import com.yexingyu.howtocook.tv.data.FocusMemoryContext
+import com.yexingyu.howtocook.tv.data.FocusScreens
 import com.yexingyu.howtocook.tv.data.PlaceholderPaletteMap
 import com.yexingyu.howtocook.tv.data.Recipe
 import com.yexingyu.howtocook.tv.data.SearchHit
@@ -34,9 +38,7 @@ import com.yexingyu.howtocook.tv.logic.QwertyKeyboard
 import com.yexingyu.howtocook.tv.logic.RecipeFilters
 import com.yexingyu.howtocook.tv.logic.SearchBackAction
 import com.yexingyu.howtocook.tv.logic.SearchBackPolicy
-import com.yexingyu.howtocook.tv.logic.SearchFocusTarget
 import com.yexingyu.howtocook.tv.logic.SearchFocusZone
-import com.yexingyu.howtocook.tv.logic.SearchHintPolicy
 import com.yexingyu.howtocook.tv.logic.SearchInitialFocus
 import com.yexingyu.howtocook.tv.logic.SearchInput
 import com.yexingyu.howtocook.tv.logic.SearchQueries
@@ -47,7 +49,6 @@ import com.yexingyu.howtocook.tv.ui.FocusableCardView
 import com.yexingyu.howtocook.tv.ui.FocusableRowView
 import com.yexingyu.howtocook.tv.ui.FocusableScrollView
 import com.yexingyu.howtocook.tv.ui.Fonts
-import com.yexingyu.howtocook.tv.ui.HintBarView
 import com.yexingyu.howtocook.tv.ui.HomeContent
 import com.yexingyu.howtocook.tv.ui.RecipeCoverView
 import com.yexingyu.howtocook.tv.ui.Shapes
@@ -111,7 +112,6 @@ class SearchActivity : TvActivity() {
     private lateinit var candidateRow: LinearLayout
     private lateinit var keyboardDock: LinearLayout
     private lateinit var keyboardPanel: LinearLayout
-    private lateinit var hintBar: HintBarView
 
     /** 全站公共顶栏导航（TopNavBar）：当前页 = 搜索；§9 停留即切换（OK / 点击作兜底）。 */
     private var topNav: TopNavBar? = null
@@ -123,11 +123,10 @@ class SearchActivity : TvActivity() {
     private var currentExact: SearchHit? = null
     private var currentCandidates: List<CandidateWord> = emptyList()
 
-    /** 当前底部提示条对应的焦点落点（相同则不重建提示条）。 */
-    private var hintTarget: SearchFocusTarget? = null
-    /** vc32（G-10）：上次提示条渲染时候选行是否存在（键盘态提示文案随候选行有无切换）。 */
-    private var hintHasCandidates: Boolean? = null
     private var focusListener: ViewTreeObserver.OnGlobalFocusChangeListener? = null
+    private var restoringFocus = false
+    private val focusSaveRunnable = Runnable { saveFocusMemoryNow() }
+    private val focusMetaById = HashMap<Int, FocusTargetMeta>()
 
     /** vc32（G-15d）：输入条朱砂光标是否显示（仅聚焦输入条 / 浮层打字时显示）。 */
     private var inputCursorVisible = false
@@ -138,6 +137,14 @@ class SearchActivity : TvActivity() {
     private var collapseKeyView: View? = null
     private var lastResultView: View? = null
     private var gridFirstView: View? = null
+    /** vc61 S2：复用结果行视图（按 recipeUid + grid 缓存）与落地视图，避免每键/回退重建全部视图与封面。 */
+    private val cachedResultRows = HashMap<String, CachedResultRow>()
+    private var cachedLandingViews: List<View>? = null
+    private var cachedLandingTiles: List<View> = emptyList()
+    private var cachedLandingChips: List<View> = emptyList()
+    private var cachedLandingRecent: View? = null
+    private var cachedLandingMeta: Map<Int, FocusTargetMeta> = emptyMap()
+    private var lastRenderedCandidates: List<CandidateWord> = emptyList()
     /** vc39：结果区主焦点项（精确命中大图卡）；模糊 / 空态 / 落地态为 null（首焦点取 resultViews / firstFocusableIn）。 */
     private var resultPrimaryView: View? = null
     private var overlayOpen = false
@@ -173,7 +180,13 @@ class SearchActivity : TvActivity() {
         prefillQuery = intent?.getStringExtra(EXTRA_QUERY)?.trim()?.takeIf { it.isNotEmpty() }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                when (SearchBackPolicy.onBack(zoneOf(currentFocus))) {
+                when (SearchBackPolicy.onBack(zoneOf(currentFocus), input.value.isNotEmpty())) {
+                    SearchBackAction.BACKSPACE_QUERY -> {
+                        val wasInCandidates = overlayOpen && currentFocus?.let { isInside(it, candidateRow) } == true
+                        input.delete()
+                        refreshResults()
+                        if (wasInCandidates) focusFirstOverlayTarget()
+                    }
                     SearchBackAction.CLOSE_OVERLAY -> closeOverlay(focusContent = false)
                     SearchBackAction.FOCUS_NAV -> focusTopNav()
                     SearchBackAction.EXIT_SEARCH -> finish()
@@ -188,9 +201,17 @@ class SearchActivity : TvActivity() {
         refreshNavClock()
     }
 
+    override fun onPause() {
+        super.onPause()
+        flushFocusMemorySave()
+    }
+
     override fun onDestroy() {
-        focusListener?.let { listener ->
-            if (::root.isInitialized) root.viewTreeObserver.removeOnGlobalFocusChangeListener(listener)
+        if (::root.isInitialized) {
+            root.removeCallbacks(focusSaveRunnable)
+            focusListener?.let { listener ->
+                root.viewTreeObserver.removeOnGlobalFocusChangeListener(listener)
+            }
         }
         focusListener = null
         super.onDestroy()
@@ -216,6 +237,7 @@ class SearchActivity : TvActivity() {
 
     /** 切页防堆栈：CLEAR_TOP | SINGLE_TOP 回到 / 复用目标页，再 finish 当前搜索页。 */
     private fun openNavTab(intent: Intent) {
+        flushFocusMemorySave()
         intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         startActivity(intent)
         finish()
@@ -241,6 +263,13 @@ class SearchActivity : TvActivity() {
      * 最近观看 uid（UserStore 首次读盘）+ 三个字体解析（Fonts 进程缓存）都不落在首帧主线程。
      */
     private fun loadData() {
+        // vc60（CATALOG-UX P2）：仓库目录已解析完成（热缓存 / 后台预热命中）→ 同步快路径：
+        // 不经 Dispatchers.IO 那一跳、首帧直接是真实内容（不闪「正在加载…」），其余预热项在后台补。
+        if (repo.isCatalogLoaded) {
+            warmSearchExtrasAsync()
+            onCatalogReady(repo.catalog())
+            return
+        }
         lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
@@ -249,8 +278,10 @@ class SearchActivity : TvActivity() {
                     runCatching { repo.allRecipes() }
                     runCatching { repo.categories() }
                     runCatching { repo.hotKeywords() }
+                    runCatching { repo.warmSearchFastIndex() }
                     // 最近观看 uid（UserStore 首次读盘也放后台）
                     runCatching { store.recents().firstOrNull()?.uid }
+                    runCatching { store.focusMemory(FocusScreens.SEARCH) }
                     // 字体解析（assets OTF）后台预热；失败不影响（Fonts 内部回退默认字体）
                     runCatching {
                         Fonts.serifBold(applicationContext)
@@ -261,24 +292,7 @@ class SearchActivity : TvActivity() {
                 }
             }
             result.fold(
-                onSuccess = { catalog ->
-                    palettes = catalog.palettes
-                    loaded = true
-                    refreshNavClock()
-                    val prefill = prefillQuery
-                    prefillQuery = null
-                    if (prefill != null) input.set(prefill)
-                    refreshResults()
-                    // 内容就绪后再撤掉居中「正在加载…」，首帧不是空白屏
-                    if (::loadingView.isInitialized && loadingView.parent === root) root.removeView(loadingView)
-                    // 默认焦点（vc22 保留）：进入搜索页先落顶栏当前「搜索」tab；深链 q= / 热词都不自动聚焦键盘。
-                    val initialFocus = SearchHintPolicy.initialFocus(
-                        hasPrefill = prefill != null,
-                        hasHits = currentHits.isNotEmpty(),
-                    )
-                    applyInitialFocus(initialFocus)
-                    root.post { applyInitialFocus(initialFocus) }
-                },
+                onSuccess = { catalog -> onCatalogReady(catalog) },
                 onFailure = { error ->
                     loadingView.text = getString(
                         R.string.main_status_failed,
@@ -286,6 +300,50 @@ class SearchActivity : TvActivity() {
                     )
                 },
             )
+        }
+    }
+
+    /** vc60 快路径下后台补预热（字体 / 映射 / 用户态）；不阻塞首帧，失败不影响。 */
+    private fun warmSearchExtrasAsync() {
+        lifecycleScope.launch(Dispatchers.IO) {
+            runCatching { repo.allRecipes() }
+            runCatching { repo.categories() }
+            runCatching { repo.hotKeywords() }
+            runCatching { repo.warmSearchFastIndex() }
+            runCatching { store.recents().firstOrNull()?.uid }
+            runCatching {
+                Fonts.serifBold(applicationContext)
+                Fonts.serifSemiBold(applicationContext)
+                Fonts.tagline(applicationContext)
+            }
+        }
+    }
+
+    /** 目录就绪（同步快路径 / 异步 preload 成功）后的落地页构建与焦点恢复。 */
+    private fun onCatalogReady(catalog: RecipeCatalog) {
+        palettes = catalog.palettes
+        loaded = true
+        refreshNavClock()
+        val prefill = prefillQuery
+        prefillQuery = null
+        val saved = if (prefill == null) store.focusMemory(FocusScreens.SEARCH) else null
+        if (prefill != null) {
+            input.set(prefill)
+        } else if (saved != null) {
+            val savedQuery = saved.context?.query?.trim()?.takeIf { it.isNotEmpty() }
+            if (savedQuery != null) input.set(savedQuery)
+        }
+        refreshResults()
+        // 内容就绪后再撤掉居中「正在加载…」，首帧不是空白屏
+        if (::loadingView.isInitialized && loadingView.parent === root) root.removeView(loadingView)
+        restoringFocus = true
+        // HTC-20261229-SEARCH-NAV-FOCUS：从顶栏导航进入搜索页（含已有历史搜索记忆）首帧必须停在顶栏「搜索」tab，
+        // 不得自动掉进输入条 / 键盘 / 结果区；用户按 ↓ 或 OK 再进入输入条；从结果进详情按 BACK 返回走 onResume 保持原结果卡焦点。
+        val initialFocus = SearchInitialFocus.NAV_TAB
+        applyInitialFocus(initialFocus)
+        root.post {
+            applyInitialFocus(initialFocus)
+            restoringFocus = false
         }
     }
 
@@ -372,16 +430,13 @@ class SearchActivity : TvActivity() {
                         if (!overlayOpen) focusTopNav()
                         true
                     }
-                    KeyEvent.KEYCODE_DPAD_LEFT -> {
-                        if (!overlayOpen) focusTopNav()
-                        true
-                    }
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> true
+                    KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> true
                     else -> false
                 }
             }
         }
         inputBar.installFocusScale(INPUT_FOCUS_SCALE)
+        focusMetaById[inputBar.id] = FocusTargetMeta(focusTag = "input")
         val magnifier = ImageView(this).apply {
             setImageResource(R.drawable.ic_nav_search)
             scaleType = ImageView.ScaleType.FIT_CENTER
@@ -455,15 +510,15 @@ class SearchActivity : TvActivity() {
         // ---- 输入浮层（默认 GONE）：高 178 设计 dp ≈ 33% 屏，贴内容区底（底 = 内容底 502 设计 dp）----
         buildOverlayHost()
 
-        // ---- 底部提示条 ----
-        hintBar = addHintBar(root, SearchHintPolicy.hints(SearchFocusTarget.NONE), rightText = SearchHintPolicy.RIGHT_TEXT)
-        hintBar.setContentInset(TopNavBar.SIDE_INSET_DP, TopNavBar.SIDE_INSET_DP)
-        val listener = ViewTreeObserver.OnGlobalFocusChangeListener { _, newFocus -> updateHintBar(newFocus) }
+        val listener = ViewTreeObserver.OnGlobalFocusChangeListener { _, newFocus ->
+            updateInputCursor(newFocus)
+            onGlobalFocusChanged(newFocus)
+        }
         root.viewTreeObserver.addOnGlobalFocusChangeListener(listener)
         focusListener = listener
         // 输入条先显示占位文字（计数等加载完成后再填，不读 repo）
         updateInputBarDisplay()
-        updateHintBar(null)
+        updateInputCursor(null)
     }
 
     // ---------------------------------------------------------------- 输入浮层（候选行 + 3 行键盘 + 功能行）
@@ -809,7 +864,7 @@ class SearchActivity : TvActivity() {
         // vc30（QA-VC28-11）：浮层打开 → 无结果空态整块上移到浮层上沿之上（「换词建议」不再被键盘面板半行硬裁）
         refreshNoResultAvoidance()
         focusKeyboardFirst()
-        updateHintBar(currentFocus)
+        updateInputCursor(currentFocus)
     }
 
     /**
@@ -829,16 +884,23 @@ class SearchActivity : TvActivity() {
         } else if (focusInput) {
             focusInputBar()
         }
-        updateHintBar(currentFocus)
+        updateInputCursor(currentFocus)
     }
 
     private fun rebuildCandidates() {
-        candidateRow.removeAllViews()
         val cands = currentCandidates
         if (!overlayOpen || cands.isEmpty()) {
+            lastRenderedCandidates = emptyList()
+            candidateRow.removeAllViews()
             candidateRow.visibility = View.GONE
             return
         }
+        if (cands == lastRenderedCandidates && candidateRow.childCount == cands.size) {
+            candidateRow.visibility = View.VISIBLE
+            return
+        }
+        lastRenderedCandidates = cands
+        candidateRow.removeAllViews()
         candidateRow.visibility = View.VISIBLE
         cands.forEachIndexed { index, cand ->
             val chip = buildCandidateChip(cand, index)
@@ -912,11 +974,11 @@ class SearchActivity : TvActivity() {
         val immediate = firstResultFocusTarget()
         if (immediate == null) {
             focusInputBar()
-            updateHintBar(currentFocus)
+            updateInputCursor(currentFocus)
             return
         }
         immediate.requestFocusFromTouch()
-        updateHintBar(currentFocus)
+        updateInputCursor(currentFocus)
         root.post {
             if (overlayOpen) return@post
             val focused = currentFocus
@@ -930,7 +992,7 @@ class SearchActivity : TvActivity() {
             }
             val target = currentFocus
             if (target != null && isInside(target, resultsColumn)) ensureResultRowVisible(target)
-            updateHintBar(currentFocus)
+            updateInputCursor(currentFocus)
         }
     }
 
@@ -974,7 +1036,7 @@ class SearchActivity : TvActivity() {
         updateInputBarDisplay()
         if (overlayOpen) rebuildCandidates()
         resultsScroll.scrollTo(0, 0)
-        updateHintBar(currentFocus)
+        updateInputCursor(currentFocus)
     }
 
     private fun updateInputBarDisplay() {
@@ -1020,14 +1082,27 @@ class SearchActivity : TvActivity() {
 
     private fun buildLanding() {
         val paletteMap = palettes ?: return
+        resetContentFocusMeta()
         resultsColumn.removeAllViews()
         resultsColumn.gravity = Gravity.TOP
-        landingTiles = emptyList()
-        landingChips = emptyList()
-        recentCardView = null
         resultViews = emptyList()
         resultPrimaryView = null
         gridFirstView = null
+        cachedLandingViews?.let { cached ->
+            cached.forEach { child ->
+                (child.parent as? ViewGroup)?.removeView(child)
+                resultsColumn.addView(child)
+            }
+            landingTiles = cachedLandingTiles
+            landingChips = cachedLandingChips
+            recentCardView = cachedLandingRecent
+            focusMetaById.putAll(cachedLandingMeta)
+            wireLandingFocus()
+            return
+        }
+        landingTiles = emptyList()
+        landingChips = emptyList()
+        recentCardView = null
 
         val headTrim = dp(HomeContent.SECTION_HEAD_TRIM_V_DP)
         // 壹 · 分类（10 个水彩磁贴）
@@ -1066,7 +1141,7 @@ class SearchActivity : TvActivity() {
         // 叁 · 最近在看（有最近观看 → 1 张大图卡；无 → 空态提示）
         val recent = store.recents().firstOrNull()?.let { repo.recipeByUid(it.uid) }
         resultsColumn.addView(
-            sectionHead("叁", "最近在看", "上次看到一半 · 接着看", "最近观看 ${store.recentCount()} 道"),
+            sectionHead("叁", "最近在看", "最近刚看过 · 接着看", "最近观看 ${store.recentCount()} 道"),
             linearParams(height = ViewGroup.LayoutParams.WRAP_CONTENT, top = LANDING_SECTION_HEAD_TOP_DP).apply {
                 topMargin -= headTrim
                 bottomMargin = -headTrim
@@ -1086,6 +1161,15 @@ class SearchActivity : TvActivity() {
             )
         }
         wireLandingFocus()
+        val snapshot = ArrayList<View>(resultsColumn.childCount)
+        for (i in 0 until resultsColumn.childCount) {
+            snapshot += resultsColumn.getChildAt(i)
+        }
+        cachedLandingViews = snapshot
+        cachedLandingTiles = landingTiles
+        cachedLandingChips = landingChips
+        cachedLandingRecent = recentCardView
+        cachedLandingMeta = HashMap(focusMetaById)
     }
 
     private fun sectionHead(ordinal: String, title: String, sub: String?, trailing: String?): LinearLayout {
@@ -1207,6 +1291,7 @@ class SearchActivity : TvActivity() {
                 },
             )
             tiles += tile
+            focusMetaById[tile.id] = FocusTargetMeta(focusTag = "tile:$index", itemIndex = index)
         }
         landingTiles = tiles
         return row
@@ -1252,6 +1337,8 @@ class SearchActivity : TvActivity() {
                     },
                 )
                 chips += chip
+                val chipIndex = chips.lastIndex
+                focusMetaById[chip.id] = FocusTargetMeta(focusTag = "hot:$chipIndex", itemIndex = chipIndex)
             }
             container.addView(
                 row,
@@ -1331,7 +1418,7 @@ class SearchActivity : TvActivity() {
             gravity = Gravity.CENTER_VERTICAL
             clipChildren = false
         }
-        right.addView(kickerRow("上次看到一半 · 接着看"))
+        right.addView(kickerRow("最近刚看过 · 接着看"))
         right.addView(
             titleWithSeal(recipe.name, RECENT_NAME_SP, RECENT_TITLE_MAX_WIDTH_DP, R.drawable.seal_wei, RECENT_SEAL_DP),
             linearParams(top = 2f),
@@ -1349,11 +1436,13 @@ class SearchActivity : TvActivity() {
             )
         }
         card.addView(right, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        focusMetaById[card.id] = FocusTargetMeta(focusTag = "recent", recipeUid = recipe.uid)
         return card
     }
 
     private fun buildExactResult(query: String, exact: SearchHit, hits: List<SearchHit>) {
         val paletteMap = palettes ?: return
+        resetContentFocusMeta()
         resultsColumn.removeAllViews()
         resultsColumn.gravity = Gravity.TOP
         resultViews = emptyList()
@@ -1361,6 +1450,7 @@ class SearchActivity : TvActivity() {
         gridFirstView = null
         val big = bigCard(exact, paletteMap)
         resultPrimaryView = big
+        focusMetaById[big.id] = FocusTargetMeta(focusTag = "exact", recipeUid = exact.recipe.uid, itemIndex = 0)
         resultsColumn.addView(big, linearParams(height = dp(BIG_CARD_HEIGHT_DP)))
         // vc32（G-08）：关联列表按查询前 2 字字头重新检索（`红烧鱼` → 红烧鲤鱼 / 鸡翅 / 猪蹄…），
         // 与副标「同一字头『红烧』的其它做法」语义一致；无字头（拼音 / 英文）退回原模糊列表除精确项。
@@ -1390,6 +1480,12 @@ class SearchActivity : TvActivity() {
                         },
                     )
                     cards += card
+                    val cardIndex = cards.lastIndex
+                    focusMetaById[card.id] = FocusTargetMeta(
+                        focusTag = "result:$cardIndex",
+                        recipeUid = hit.recipe.uid,
+                        itemIndex = cardIndex,
+                    )
                 }
                 for (k in chunk.size until GRID_COLUMNS) {
                     gridRow.addView(
@@ -1512,6 +1608,7 @@ class SearchActivity : TvActivity() {
 
     private fun buildFuzzyResults(query: String, hits: List<SearchHit>) {
         val paletteMap = palettes ?: return
+        resetContentFocusMeta()
         resultsColumn.removeAllViews()
         resultsColumn.gravity = Gravity.TOP
         resultViews = emptyList()
@@ -1525,6 +1622,11 @@ class SearchActivity : TvActivity() {
                 linearParams(height = dp(RESULT_ROW_HEIGHT_DP), top = if (index > 0) RESULT_ROW_GAP_DP else 0f),
             )
             rows += row
+            focusMetaById[row.id] = FocusTargetMeta(
+                focusTag = "result:$index",
+                recipeUid = hit.recipe.uid,
+                itemIndex = index,
+            )
         }
         rows.forEachIndexed { index, row ->
             row.nextFocusUpId = if (index == 0) inputBar.id else rows[index - 1].id
@@ -1549,6 +1651,7 @@ class SearchActivity : TvActivity() {
      * 无结果时焦点仍落细输入条 / 浮层键盘，收浮层后首项 = 第一个换词 chip。
      */
     private fun buildNoResult(query: String) {
+        resetContentFocusMeta()
         resultsColumn.removeAllViews()
         // fillViewport 下 resultsColumn 撑满内容区，垂直居中避免底部大片空白
         resultsColumn.gravity = Gravity.CENTER_VERTICAL
@@ -1613,6 +1716,7 @@ class SearchActivity : TvActivity() {
                     },
                 )
                 chips += chip
+                focusMetaById[chip.id] = FocusTargetMeta(focusTag = "suggestion:$index", itemIndex = index)
             }
             block.addView(
                 row,
@@ -1693,6 +1797,14 @@ class SearchActivity : TvActivity() {
     }
 
     private fun resultRow(hit: SearchHit, paletteMap: PlaceholderPaletteMap, query: String, grid: Boolean): View {
+        val cacheKey = "${hit.recipe.uid}|$grid"
+        val matchLabel = SearchQueries.matchLabel(hit)
+        cachedResultRows[cacheKey]?.let { cached ->
+            (cached.row.parent as? ViewGroup)?.removeView(cached.row)
+            cached.nameView.text = highlightedName(hit, query)
+            cached.tagView?.text = matchLabel
+            return cached.row
+        }
         val row = FocusableRowView(this, cornerRadiusDesign = TvRadii.ROW_DP, focusedScale = TvRadii.FOCUS_SCALE).apply {
             id = View.generateViewId()
             orientation = LinearLayout.HORIZONTAL
@@ -1730,8 +1842,9 @@ class SearchActivity : TvActivity() {
             text = highlightedName(hit, query)
         }
         nameLine.addView(name, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        var matchTagView: TextView? = null
         if (!grid) {
-            val tag = textView(SearchQueries.matchLabel(hit), 9f, color(R.color.t_2), minSp = 9f).apply {
+            val tag = textView(matchLabel, 9f, color(R.color.t_2), minSp = 9f).apply {
                 gravity = Gravity.CENTER
                 maxLines = 1
                 setDesignPadding(4f, 0f, 4f, 0f)
@@ -1742,6 +1855,7 @@ class SearchActivity : TvActivity() {
                     TvRadii.hairlinePx(),
                 )
             }
+            matchTagView = tag
             nameLine.addView(
                 tag,
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(TAG_HEIGHT_DP)).apply {
@@ -1769,6 +1883,7 @@ class SearchActivity : TvActivity() {
                 row.post { ensureResultRowVisible(row) }
             }
         }
+        cachedResultRows[cacheKey] = CachedResultRow(row, name, matchTagView)
         return row
     }
 
@@ -1992,28 +2107,6 @@ class SearchActivity : TvActivity() {
 
     // ---------------------------------------------------------------- 焦点 / 提示条 / BACK / 裁剪
 
-    private fun focusTargetOf(view: View?): SearchFocusTarget {
-        if (view == null) return SearchFocusTarget.NONE
-        val inNav = topNav?.let { bar -> isInside(view, bar) } ?: false
-        val inOverlay = overlayOpen && isInside(view, overlayHost)
-        val inCandidate = inOverlay && isInside(view, candidateRow)
-        val inKeyboard = inOverlay && !inCandidate
-        val isInput = isInside(view, inputBar)
-        val tag = focusTagOf(view)
-        return SearchHintPolicy.targetOf(
-            isInput = isInput,
-            inKeyboard = inKeyboard,
-            inCandidate = inCandidate,
-            inHot = tag == TAG_HOT,
-            inResult = tag == TAG_RESULT,
-            inBigCard = tag == TAG_BIG_CARD,
-            inLanding = tag == TAG_LANDING,
-            inSuggestion = tag == TAG_SUGGESTION,
-            inNav = inNav,
-            noResult = input.value.isNotBlank() && currentHits.isEmpty(),
-        )
-    }
-
     private fun zoneOf(view: View?): SearchFocusZone {
         if (view == null) return SearchFocusZone.OTHER
         val inOverlay = overlayOpen && isInside(view, overlayHost)
@@ -2038,35 +2131,13 @@ class SearchActivity : TvActivity() {
         return false
     }
 
-    private fun focusTagOf(view: View): Any? {
-        var current: View? = view
-        while (current != null) {
-            val tag = current.tag
-            if (tag is String && tag.startsWith(TAG_PREFIX)) return tag
-            if (current === resultsColumn || current === overlayHost) return null
-            current = current.parent as? View
-        }
-        return null
-    }
-
-    /** vc32（G-10）：候选行是否存在（空输入 / 无结果时隐藏，键盘态提示不写「上排 ↑ 候选」）。 */
-    private fun candidatesAvailable(): Boolean =
-        ::candidateRow.isInitialized && overlayOpen && candidateRow.visibility == View.VISIBLE &&
-            candidateRow.childCount > 0
-
-    private fun updateHintBar(focused: View? = currentFocus) {
+    private fun updateInputCursor(focused: View? = currentFocus) {
         // vc32（G-15d ①）：光标只在聚焦输入条 / 浮层打字时显示。
         val cursor = inputCursorVisible(overlayOpen, focused != null && isInside(focused, inputBar))
         if (cursor != inputCursorVisible) {
             inputCursorVisible = cursor
             updateInputBarDisplay()
         }
-        val target = focusTargetOf(focused)
-        val hasCandidates = candidatesAvailable()
-        if (target == hintTarget && hasCandidates == hintHasCandidates) return
-        hintTarget = target
-        hintHasCandidates = hasCandidates
-        hintBar.setHints(SearchHintPolicy.hints(target, hasCandidates), SearchHintPolicy.RIGHT_TEXT)
     }
 
     /**
@@ -2109,8 +2180,88 @@ class SearchActivity : TvActivity() {
         return null
     }
 
+    private fun resetContentFocusMeta() {
+        focusMetaById.clear()
+        if (::inputBar.isInitialized) {
+            focusMetaById[inputBar.id] = FocusTargetMeta(focusTag = "input")
+        }
+    }
+
+    private fun onGlobalFocusChanged(newFocus: View?) {
+        if (!loaded || restoringFocus || overlayOpen || newFocus == null) return
+        if (focusMetaById.containsKey(newFocus.id)) {
+            scheduleFocusMemorySave()
+        }
+    }
+
+    private fun scheduleFocusMemorySave() {
+        if (!loaded || !::root.isInitialized) return
+        root.removeCallbacks(focusSaveRunnable)
+        root.postDelayed(focusSaveRunnable, FOCUS_SAVE_DEBOUNCE_MS)
+    }
+
+    private fun flushFocusMemorySave() {
+        if (::root.isInitialized) root.removeCallbacks(focusSaveRunnable)
+        saveFocusMemoryNow()
+    }
+
+    private fun saveFocusMemoryNow() {
+        if (!loaded) return
+        val focused = currentFocus
+        val meta = focused?.let { focusMetaById[it.id] }
+        val query = input.value.takeIf { it.isNotBlank() }
+        if (meta == null && query == null) return
+        val scrollY = if (::resultsScroll.isInitialized) resultsScroll.scrollY else null
+        val memory = FocusMemory(
+            focusTag = meta?.focusTag,
+            recipeUid = meta?.recipeUid,
+            itemIndex = meta?.itemIndex,
+            scrollY = scrollY,
+            context = if (query != null) FocusMemoryContext(query = query) else null,
+        )
+        if (memory.hasContent) {
+            store.saveFocusMemory(FocusScreens.SEARCH, memory)
+        }
+    }
+
+    private fun restoreFocusFromMemory(saved: FocusMemory) {
+        val targetScrollY = saved.scrollY ?: 0
+        if (::resultsScroll.isInitialized) {
+            resultsScroll.scrollTo(0, targetScrollY)
+        }
+        val uid = saved.recipeUid?.takeIf { it.isNotBlank() }
+        val tag = saved.focusTag?.takeIf { it.isNotBlank() }
+        val targetId = when {
+            uid != null -> focusMetaById.entries.firstOrNull { it.value.recipeUid == uid }?.key
+            else -> null
+        } ?: when {
+            tag != null -> focusMetaById.entries.firstOrNull { it.value.focusTag == tag }?.key
+            else -> null
+        }
+        val targetView = targetId?.let { root.findViewById<View>(it) }
+            ?: saved.itemIndex?.let { idx -> resultViews.getOrNull(idx) }
+            ?: firstResultFocusTarget()
+        if (targetView != null && targetView.requestFocus()) {
+            return
+        }
+        applyInitialFocus(SearchInitialFocus.NAV_TAB)
+    }
+
+    private data class FocusTargetMeta(
+        val focusTag: String,
+        val recipeUid: String? = null,
+        val itemIndex: Int? = null,
+    )
+
+    private data class CachedResultRow(
+        val row: View,
+        val nameView: TextView,
+        val tagView: TextView?,
+    )
+
     companion object {
         private const val DEFAULT_LIMIT = 60
+        private const val FOCUS_SAVE_DEBOUNCE_MS = 250L
         private const val PLACEHOLDER_INPUT = "按 OK 输入菜名或拼音首字母"
         private const val EXTRA_QUERY = "query"
         private const val TAG_PREFIX = "search_"

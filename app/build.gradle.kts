@@ -1,4 +1,4 @@
-import java.util.Properties
+﻿import java.util.Properties
 
 plugins {
     id("com.android.application")
@@ -30,8 +30,8 @@ android {
         applicationId = "com.yexingyu.howtocook.tv"
         minSdk = 26
         targetSdk = 35
-        versionCode = 54
-        versionName = "0.5.0"
+        versionCode = 68
+        versionName = "0.5.1"
         buildConfigField("String", "PACK_MANIFEST_URL", "\"$packManifestUrl\"")
         buildConfigField("String", "APP_UPDATE_MANIFEST_URL", "\"$updateManifestUrl\"")
     }

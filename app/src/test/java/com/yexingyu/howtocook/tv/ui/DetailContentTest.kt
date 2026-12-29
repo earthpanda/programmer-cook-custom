@@ -319,42 +319,6 @@ class DetailContentTest {
     }
 
     /**
-     * 0.5.0-dev 手测必修 §11.6：底部提示条随焦点变化，且默认焦点在「加入今晚菜单」时不写会误导的合并文案。
-     * vc20d：去掉 TIP 区域后，剩余区域（BACK / TONIGHT / FAVORITE / SOURCE / INGREDIENTS / STEPS）各有提示。
-     */
-    @Test
-    fun hintsFollowFocusedControl() {
-        val tonight = DetailContent.hintsFor(DetailFocusArea.TONIGHT)
-        assertTrue("默认焦点：OK 加入今晚菜单", tonight.contains("OK" to "加入今晚菜单"))
-        assertFalse(
-            "不得再写会误导的「加入今晚菜单 · 收藏」",
-            tonight.any { it.second.contains("·") },
-        )
-        assertTrue(
-            "已加入今晚菜单后提示改为移出",
-            DetailContent.hintsFor(DetailFocusArea.TONIGHT, inTonightMenu = true).contains("OK" to "移出今晚菜单"),
-        )
-        assertTrue(DetailContent.hintsFor(DetailFocusArea.FAVORITE).contains("OK" to "收藏"))
-        assertTrue(
-            DetailContent.hintsFor(DetailFocusArea.FAVORITE, favorite = true).contains("OK" to "取消收藏"),
-        )
-        assertTrue(DetailContent.hintsFor(DetailFocusArea.STEPS).contains("方向键" to "滚动步骤"))
-        assertTrue(DetailContent.hintsFor(DetailFocusArea.INGREDIENTS).contains("方向键" to "滚动原料"))
-        assertTrue(DetailContent.hintsFor(DetailFocusArea.BACK).contains("OK" to "返回"))
-        // 每个区域都有非空提示（vc20d 去掉 TIP、vc25 去掉 SOURCE → 只剩 5 个区域）
-        assertEquals(5, DetailFocusArea.values().size)
-        assertEquals(
-            listOf("BACK", "TONIGHT", "FAVORITE", "INGREDIENTS", "STEPS"),
-            DetailFocusArea.values().map { it.name },
-        )
-        for (area in DetailFocusArea.values()) {
-            val hints = DetailContent.hintsFor(area)
-            assertTrue("$area 应有提示条文案", hints.isNotEmpty())
-            assertTrue("$area 的键 / 说明不得为空", hints.all { it.first.isNotBlank() && it.second.isNotBlank() })
-        }
-    }
-
-    /**
      * vc28「宋韵食帖 A」焦点与容器样式：
      * - 焦点框不压字（按钮横向内边距 ≥ 6 设计 dp）；焦点环 `ring` 不变、不放大（无 scale / animate）；
      * - 两栏为「书页两栏」（不再白卡盒子）：未聚焦透明、聚焦 `paper_frame` 轻底 + 3px `ring` 环；
@@ -374,8 +338,6 @@ class DetailContentTest {
         assertTrue("步骤栏滚到底 ↓ 原地停住（不跳任何行）", detail.contains("anchor.nextFocusDownId = anchor.id"))
         assertFalse("不再有小技巧行焦点目标", detail.contains("tipView") || detail.contains("rightScroll.nextFocusDownId = tipView.id"))
         assertFalse("不再有正文选中框（旧的旧式焦点环写法）", detail.contains("v.foreground = if (hasFocus)"))
-        assertTrue("提示条随焦点刷新", detail.contains("bindHints(") && detail.contains("DetailContent.hintsFor("))
-        assertTrue("提示条右端留空（去掉离线字样）", detail.contains("rightText = \"\""))
     }
 
     private fun mainKotlin(relative: String): String {
@@ -613,20 +575,6 @@ class DetailContentTest {
         assertEquals("", DetailContent.stepNoteTag(recipe(id = "e", name = "e")))
     }
 
-    /** 0.5.0 收敛 P0-3：当前步骤游标 = 最靠顶（顶边 ≤ scrollY 的最后一个）步骤；布局未完成时不误亮最后一步。 */
-    @Test
-    fun activeStepIndexHighlightsTopmostVisibleStep() {
-        val tops = listOf(40, 140, 320, 520)
-        assertEquals(0, DetailContent.activeStepIndex(tops, 0))
-        assertEquals(0, DetailContent.activeStepIndex(tops, 39))
-        assertEquals(1, DetailContent.activeStepIndex(tops, 140))
-        assertEquals(2, DetailContent.activeStepIndex(tops, 330))
-        assertEquals(3, DetailContent.activeStepIndex(tops, 9999))
-        assertEquals(-1, DetailContent.activeStepIndex(emptyList(), 0))
-        assertEquals(0, DetailContent.activeStepIndex(listOf(0, 0, 0), 0))
-        assertEquals(0, DetailContent.activeStepIndex(listOf(12), 0))
-    }
-
     /** 0.5.0 收敛 P0-3：步骤内数字 / 单位词（amber 小面积着色）与状态词（加粗）的纯文本区间。 */
     @Test
     fun stepSpansMarkNumbersAndStatusWords() {
@@ -662,19 +610,14 @@ class DetailContentTest {
         val content = mainKotlin("ui/DetailContent.kt")
         val dialog = mainKotlin("ui/DetailSourceDialog.kt")
 
-        // 1) 帖头
-        val backStart = detail.indexOf("private fun buildBackPill(")
-        val backEnd = detail.indexOf("private fun buildTitleRow(")
-        assertTrue("应有 buildBackPill", backStart >= 0 && backEnd > backStart)
-        val backBlock = detail.substring(backStart, backEnd)
-        assertTrue("返回 ghost 小胶囊：FocusVisual.buttonStates（1px btn_ghost_line / 圆角 4 设计 dp）+ 聚焦 ring",
-            backBlock.contains("FocusVisual.buttonStates(") && backBlock.contains("R.color.btn_ghost_line") && backBlock.contains("R.color.btn_ghost_bg") && backBlock.contains("TvRadii.BTN_DP"))
-        assertTrue("返回胶囊聚焦不放大", !backBlock.contains("scale"))
+        // 1) 帖头（vc57 移除顶部「‹ 返回」按钮；封面改详情专用无阴影衬框）
+        assertFalse("vc57 已移除 buildBackPill", detail.contains("private fun buildBackPill("))
         assertEquals("面包屑：分类 · 菜名", "荤菜 · 宫保鸡丁", DetailContent.crumb(recipe()))
         assertTrue("帖号 ZCOOL 小楷（Fonts.tagline）+ 食帖 · 第 N 帖",
             detail.contains("typeface = Fonts.tagline(this@DetailActivity)") && detail.contains("DetailContent.folioText(recipe)"))
-        assertTrue("封面纸相框走公共 helper TvSurfaces.frame + 纸白内衬 5 设计 dp",
-            detail.contains("TvSurfaces.frame(this@DetailActivity, TvRadii.FRAME_DP)") &&
+        assertTrue("详情封面走无阴影衬框 Shapes.roundRect(paper_frame + rule_main) + 纸白内衬 5 设计 dp",
+            detail.contains("Shapes.roundRect(") && detail.contains("R.color.paper_frame") &&
+                detail.contains("R.color.rule_main") &&
                 detail.contains("PHOTO_FRAME_RADIUS_DP = 3f") && detail.contains("PHOTO_FRAME_PAD_DP = 5f"))
         assertTrue("图注：DetailContent.photoCaptionLeft / photoCaptionRight",
             detail.contains("DetailContent.photoCaptionLeft(recipe)") && detail.contains("DetailContent.photoCaptionRight(recipe)"))
@@ -722,7 +665,7 @@ class DetailContentTest {
 
         // 动作行：墨底主按钮 28 设计 dp 圆角 4 设计 dp + ghost 1px rule_strong；无来源入口
         val actStart = detail.indexOf("private fun buildActionPill(")
-        val actEnd = detail.indexOf("private fun updateActiveStep(")
+        val actEnd = detail.indexOf("private fun updateStateButtons(")
         assertTrue("应有 buildActionPill", actStart >= 0 && actEnd > actStart)
         val actFn = detail.substring(actStart, actEnd)
         assertTrue("主按钮走公共 helper TvSurfaces.primaryButtonStates（墨底 btn_primary_bg + ring）+ 奶白 on_primary",
@@ -780,15 +723,10 @@ class DetailContentTest {
         assertTrue("步骤序号朱砂 sans bold", sections.contains("context.color(R.color.cinnabar), bold = true"))
         assertTrue("步骤内数字 / 单位词朱砂着色", sections.contains("numberColor = context.color(R.color.cinnabar)"))
         assertTrue("时间 / 火力 / 状态词加粗", sections.contains("keywordBold = true") && spans.contains("STATUS_REGEX") && spans.contains("statusBold: Boolean = true"))
-        val holderStart = sections.indexOf("class StepRowHolder")
-        val holderEnd = sections.indexOf("data class DetailRightColumn")
-        val holder = sections.substring(holderStart, holderEnd)
-        assertFalse("当前步骤高亮不是焦点环", holder.contains("ring"))
-        assertTrue("当前步骤极淡朱砂底 + 朱砂左条", sections.contains("fillColor = context.color(R.color.cinnabar_wash)") && sections.contains("barColor = context.color(R.color.cinnabar)"))
-        assertTrue("当前步骤高亮不是焦点环", sections.contains("STEP_BAR_WIDTH_DP = 2f") && !holder.contains("ring"))
+        assertFalse("不再有当前步骤高亮（StepRowHolder / ActiveStepDrawable）",
+            sections.contains("StepRowHolder") || sections.contains("ActiveStepDrawable"))
         assertTrue("步骤间 rule_weak 细线", sections.contains("solidRule(context)") && sections.contains("R.color.rule_weak"))
-        assertTrue("滚动时更新当前步骤", detail.contains("setOnScrollChangeListener") && detail.contains("DetailContent.highlightedStepIndex("))
-        assertTrue("高亮最靠顶步骤", detail.contains("rows.map { it.row.top }, scrollY"))
+        assertFalse("滚动时不再更新当前步骤高亮", detail.contains("updateActiveStep") || detail.contains("highlightedStepIndex"))
 
         // 6) 无小技巧行 / 附加内容保留 / 时间不编造
         assertFalse("DetailContent 无 tipLine", content.contains("fun tipLine"))
@@ -1016,14 +954,14 @@ class DetailContentTest {
         assertTrue("左栏底部 ↓ 原地停住（nextFocusDownId 指向自身，不跳步骤栏）", detail.contains("leftScroll.nextFocusDownId = leftScroll.id"))
         assertTrue("锚点 → 原地停住", detail.contains("anchor.nextFocusRightId = anchor.id"))
         assertTrue("左栏 ← 原地停住", detail.contains("leftScroll.nextFocusLeftId = leftScroll.id"))
-        assertTrue("左栏 ↑ 回返回", detail.contains("leftScroll.nextFocusUpId = backBtn.id"))
-        assertTrue("动作行 ↑ 回返回", detail.contains("tonightBtn.nextFocusUpId = backBtn.id"))
+        assertTrue("左栏 ↑ 回今晚菜单", detail.contains("leftScroll.nextFocusUpId = tonightBtn.id"))
+        assertTrue("动作行 ↑ 停在自身", detail.contains("tonightBtn.nextFocusUpId = tonightBtn.id"))
         assertTrue("不再依赖 ScrollView 自身聚焦（无 rightScroll.requestFocus）", !detail.contains("rightScroll.requestFocus()"))
         assertFalse("无 tip 控件 / tip 按键", detail.contains("tipView") || detail.contains("tipBtn") || detail.contains("wireTipKeys"))
 
         // 3) 锚点自身按键：↑↓ 滚 rightScroll 一档；可滚才消费，滚不动返回 false 交给 nextFocus（到底停住 / 到顶回动作行）
         val anchorKeysStart = detail.indexOf("private fun wireAnchorKeys(")
-        val anchorKeysEnd = detail.indexOf("private fun bindHints(")
+        val anchorKeysEnd = detail.indexOf("private fun buildTitleRow(")
         assertTrue("应有 wireAnchorKeys / handleAnchorScrollKey", anchorKeysStart >= 0 && anchorKeysEnd > anchorKeysStart)
         val anchorKeys = detail.substring(anchorKeysStart, anchorKeysEnd)
         assertTrue("锚点 ↓ 调 handleAnchorScrollKey(forward = true)", anchorKeys.contains("KeyEvent.KEYCODE_DPAD_DOWN -> handleAnchorScrollKey(event, forward = true)"))
@@ -1032,7 +970,6 @@ class DetailContentTest {
         assertTrue("能滚返回 true（消费）", anchorKeys.contains("return true"))
         assertTrue("滚不动返回 false（交还 nextFocus：到底停住 / 到顶回 tonightBtn）", anchorKeys.contains("if (!canScroll) return false"))
         assertTrue("滚动步长 = SCROLL_STEP_DP（35 设计 dp）", anchorKeys.contains("FocusableScrollView.SCROLL_STEP_DP") && anchorKeys.contains("rightScroll.smoothScrollBy"))
-        assertTrue("锚点获焦时提示条为步骤区（方向键 滚动步骤）", detail.contains("stepsAnchor?.let { bindHints(it, DetailFocusArea.STEPS) }"))
 
         // 4) 滚动容器侧：isFocused 才消费方向键（兜底），buildColumnScroll 的默认设置不变
         val scroll = mainKotlin("ui/FocusableScrollView.kt")
@@ -1064,29 +1001,20 @@ class DetailContentTest {
         assertFalse("动作行不再有来源链接（vc25）", detail.contains("sourceLink") || detail.contains("SOURCE_LINK_LABEL"))
         assertTrue("步骤栏滚到底 ↓ 原地停住（nextFocusDownId 指向自己）", detail.contains("anchor.nextFocusDownId = anchor.id"))
         assertTrue("步骤栏滚到顶 ↑ 回今晚菜单", detail.contains("anchor.nextFocusUpId = tonightBtn.id"))
-        assertTrue("动作行 ↑ 回顶栏返回（今晚菜单 / 收藏）", detail.contains("tonightBtn.nextFocusUpId = backBtn.id") && detail.contains("favBtn.nextFocusUpId = backBtn.id"))
+        assertTrue("动作行 ↑ 停在自身（今晚菜单 / 收藏）", detail.contains("tonightBtn.nextFocusUpId = tonightBtn.id") && detail.contains("favBtn.nextFocusUpId = favBtn.id"))
         assertTrue("动作行 ←→：加入今晚菜单 ↔ 收藏（收藏行尾 → 原地停住）",
             detail.contains("tonightBtn.nextFocusRightId = favBtn.id") &&
                 detail.contains("favBtn.nextFocusLeftId = tonightBtn.id") &&
                 detail.contains("favBtn.nextFocusRightId = favBtn.id"))
-        assertTrue("返回 ↓ 回「加入今晚菜单」", detail.contains("backBtn.nextFocusDownId = tonightBtn.id"))
 
-        // 3) 横向两栏互换：原料栏 ↔ 步骤栏（←/→），左栏 ↑ 回返回、底部 ↓ 原地停住（不换栏）
+        // 3) 横向两栏互换：原料栏 ↔ 步骤栏（←/→），左栏 ↑ 回今晚菜单、底部 ↓ 原地停住（不换栏）
         assertTrue("左栏 ▶ 进步骤栏锚点", detail.contains("leftScroll.nextFocusRightId = anchor.id"))
         assertTrue("步骤栏 ◀ 回原料栏", detail.contains("anchor.nextFocusLeftId = leftScroll.id"))
         assertTrue("左栏底部 ↓ 原地停住", detail.contains("leftScroll.nextFocusDownId = leftScroll.id"))
         assertFalse("左栏 ↓ 不得指向步骤栏锚点 / rightScroll", detail.contains("leftScroll.nextFocusDownId = anchor.id") || detail.contains("leftScroll.nextFocusDownId = rightScroll.id"))
-        assertTrue("左栏 ↑ 回返回", detail.contains("leftScroll.nextFocusUpId = backBtn.id"))
+        assertTrue("左栏 ↑ 回今晚菜单", detail.contains("leftScroll.nextFocusUpId = tonightBtn.id"))
         assertTrue("左栏 ← 原地停住", detail.contains("leftScroll.nextFocusLeftId = leftScroll.id"))
         assertTrue("两栏都是 FocusableScrollView", detail.contains("private fun buildColumnScroll(): FocusableScrollView"))
-
-        // 4) 提示条与焦点一致（无 TIP 提示）
-        assertTrue("步骤栏提示：方向键 滚动步骤", DetailContent.hintsFor(DetailFocusArea.STEPS).contains("方向键" to "滚动步骤"))
-        assertTrue("原料栏提示：方向键 滚动原料", DetailContent.hintsFor(DetailFocusArea.INGREDIENTS).contains("方向键" to "滚动原料"))
-        assertTrue("步骤栏提示含 ◀ 看原料（两栏互换）", DetailContent.hintsFor(DetailFocusArea.STEPS).contains("◀" to "看原料"))
-        assertTrue("原料栏提示含 ▶ 阅读步骤（两栏互换）", DetailContent.hintsFor(DetailFocusArea.INGREDIENTS).contains("▶" to "阅读步骤"))
-        assertTrue("锚点获焦 → 提示条 STEPS", detail.contains("stepsAnchor?.let { bindHints(it, DetailFocusArea.STEPS) }"))
-        assertTrue("左栏获焦 → 提示条 INGREDIENTS", detail.contains("bindHints(leftScroll, DetailFocusArea.INGREDIENTS)"))
     }
 
     /**
@@ -1117,10 +1045,6 @@ class DetailContentTest {
         assertTrue("切换环后重绘 overlay", bindFn.contains("scroll.invalidate()"))
         assertFalse("不再用 View.foreground 画栏环（foreground 会随滚动偏移，vc20e 根因）", bindFn.contains("scroll.foreground"))
         assertTrue("栏外观挂在 onFocusChangeListener 上", bindFn.contains("onFocusChangeListener = View.OnFocusChangeListener"))
-        // 先挂栏外观再 bindHints（bindHints 会包装 previous listener，不会覆盖）
-        assertTrue("先 bindColumnFocus 再 bindHints",
-            detail.indexOf("bindColumnFocus(leftScroll, leftCard, leftScroll)") < detail.indexOf("bindHints(leftScroll, DetailFocusArea.INGREDIENTS)") &&
-                detail.indexOf("bindColumnFocus(anchor, rightCard, rightScroll)") < detail.indexOf("stepsAnchor?.let { bindHints(it, DetailFocusArea.STEPS) }"))
         // 两栏各自卡片引用均来自 DetailSections
         assertTrue("左栏构建", detail.contains("val left = DetailSections.leftColumn(this, recipe)"))
         assertTrue("左卡外壳", detail.contains("leftCard = buildColumnShell()"))
@@ -1227,7 +1151,7 @@ class DetailContentTest {
         // 4) 焦点链保持不变：滚到底停住、↑ 回顶再回动作行/返回（无小技巧行）
         assertTrue("滚到底原地停住", detail.contains("anchor.nextFocusDownId = anchor.id"))
         assertTrue("到顶 ↑ 回今晚菜单", detail.contains("anchor.nextFocusUpId = tonightBtn.id"))
-        assertTrue("动作行 ↑ 回返回", detail.contains("tonightBtn.nextFocusUpId = backBtn.id"))
+        assertTrue("动作行 ↑ 停在自身", detail.contains("tonightBtn.nextFocusUpId = tonightBtn.id"))
         assertFalse("仍无小技巧行", detail.contains("tipView") || detail.contains("TIP"))
     }
 
@@ -1249,7 +1173,7 @@ class DetailContentTest {
         assertTrue("左栏 ▶ 进步骤栏锚点", detail.contains("leftScroll.nextFocusRightId = anchor.id"))
         assertTrue("步骤栏 ◀ 回原料栏", detail.contains("anchor.nextFocusLeftId = leftScroll.id"))
         assertTrue("左栏 ← 原地停住", detail.contains("leftScroll.nextFocusLeftId = leftScroll.id"))
-        assertTrue("左栏 ↑ 回返回（保持现状）", detail.contains("leftScroll.nextFocusUpId = backBtn.id"))
+        assertTrue("左栏 ↑ 回今晚菜单", detail.contains("leftScroll.nextFocusUpId = tonightBtn.id"))
 
         // 3) 边界行为：粗滚动容器在底/顶返回 false（交还 nextFocus），配合 nextFocus 指向自身 → 停住不换栏
         assertTrue("FocusableScrollView 自身聚焦时才消费 ↑↓", scroll.contains("if (scrollKeysEnabled && isFocused())"))
@@ -1260,9 +1184,6 @@ class DetailContentTest {
         assertTrue("步骤栏滚到底停住", detail.contains("anchor.nextFocusDownId = anchor.id"))
         assertTrue("步骤栏滚到顶 ↑ 回今晚菜单", detail.contains("anchor.nextFocusUpId = tonightBtn.id"))
         assertFalse("步骤栏 ↓ 未指向 old rightScroll/tip", detail.contains("rightScroll.nextFocusDownId = tipView.id"))
-        // 5) 提示条一致
-        assertTrue("原料栏提示：方向键 滚动原料", DetailContent.hintsFor(DetailFocusArea.INGREDIENTS).contains("方向键" to "滚动原料"))
-        assertTrue("步骤栏提示：方向键 滚动步骤", DetailContent.hintsFor(DetailFocusArea.STEPS).contains("方向键" to "滚动步骤"))
     }
 
     /**
@@ -1323,13 +1244,9 @@ class DetailContentTest {
         assertFalse("DetailContent 不再有「查看来源与许可」提示", content.contains("查看来源与许可"))
         assertFalse("DetailContent 不再有来源入口文案", content.contains("来源与许可"))
         assertEquals(
-            listOf("BACK", "TONIGHT", "FAVORITE", "INGREDIENTS", "STEPS"),
+            listOf("TONIGHT", "FAVORITE", "INGREDIENTS", "STEPS"),
             DetailFocusArea.values().map { it.name },
         )
-        for (area in DetailFocusArea.values()) {
-            assertTrue("$area 提示条不得再含来源入口：${DetailContent.hintsFor(area)}",
-                DetailContent.hintsFor(area).none { it.second.contains("来源") || (it.first == "OK" && it.second.contains("许可")) })
-        }
 
         // 2) DetailActivity：无 sourceLink / buildSourceLink / showSourceDialog / DetailSourceDialog / 入口文案
         for (banned in listOf("sourceLink", "buildSourceLink", "showSourceDialog", "DetailSourceDialog", "SOURCE_LINK_LABEL", "来源与许可", "查看来源与许可")) {
@@ -1350,18 +1267,12 @@ class DetailContentTest {
         assertTrue("今晚菜单 → 收藏", detail.contains("tonightBtn.nextFocusRightId = favBtn.id"))
         assertTrue("收藏 ← 今晚菜单", detail.contains("favBtn.nextFocusLeftId = tonightBtn.id"))
         assertTrue("收藏行尾 → 原地停住", detail.contains("favBtn.nextFocusRightId = favBtn.id"))
-        assertTrue("今晚菜单 ↑ 回返回", detail.contains("tonightBtn.nextFocusUpId = backBtn.id"))
-        assertTrue("收藏 ↑ 回返回", detail.contains("favBtn.nextFocusUpId = backBtn.id"))
+        assertTrue("今晚菜单 ↑ 停在自身", detail.contains("tonightBtn.nextFocusUpId = tonightBtn.id"))
+        assertTrue("收藏 ↑ 停在自身", detail.contains("favBtn.nextFocusUpId = favBtn.id"))
         assertTrue("今晚菜单 ↓ 进步骤栏", detail.contains("tonightBtn.nextFocusDownId = anchor.id"))
         assertTrue("收藏 ↓ 进步骤栏", detail.contains("favBtn.nextFocusDownId = anchor.id"))
-        assertTrue("提示条绑定：TONIGHT / FAVORITE", detail.contains("bindHints(tonightBtn, DetailFocusArea.TONIGHT)") && detail.contains("bindHints(favBtn, DetailFocusArea.FAVORITE)"))
         assertFalse("无 SOURCE 提示绑定", detail.contains("DetailFocusArea.SOURCE"))
         assertFalse("无 TIP 提示绑定", detail.contains("DetailFocusArea.TIP"))
-        assertEquals(
-            "6 处 bindHints 调用（返回 / 今晚菜单 / 收藏 / 原料 / 右栏 / 步骤锚点）+ 1 处定义",
-            7,
-            Regex("bindHints\\(").findAll(detail).count(),
-        )
 
         // 5) 数据层 / 文件保留：DetailSourceDialog.kt 仍在但无入口；attribution.json / recipes.json 未动
         assertTrue("DetailSourceDialog.kt 文件保留（仅无 UI 入口）",
@@ -1526,7 +1437,7 @@ class DetailContentTest {
         assertNull(bare.calories)
         for (r in realRepo().allRecipes()) {
             val f = DetailContent.facts(r)
-            if (f.time != null) assertFalse("时间项不得出现「时长未知」：${r.name}", f.time!!.contains("时长未知"))
+            if (f.time != null) assertFalse("时间项不得出现「时长未知」：${r.name}", f.time.contains("时长未知"))
         }
 
         // 帖号：稳定 1..374，同菜一致；文案「食帖 · 第 N 帖」
@@ -1660,10 +1571,6 @@ class DetailContentTest {
         assertTrue("content 底边 = 共用 CONTENT_BOTTOM_MARGIN_DP + DETAIL_BOTTOM_INSET_DP（仍使用共用常量）",
             detail.contains("bottom = TvActivity.CONTENT_BOTTOM_MARGIN_DP + DETAIL_BOTTOM_INSET_DP") &&
                 detail.contains("TvActivity.CONTENT_BOTTOM_MARGIN_DP"))
-        val viewportGapDp = TvActivity.CONTENT_BOTTOM_MARGIN_DP + DetailActivity.DETAIL_BOTTOM_INSET_DP - TvActivity.HINT_BAR_HEIGHT_DP
-        assertTrue("视口底距提示条顶 ≥ 12 设计 dp（实际 $viewportGapDp）", viewportGapDp >= 12f)
-        assertTrue("滚到底最后一步距提示条 ≥ 40 设计 dp（视口间隙 + 内容底部整行留白 = ${viewportGapDp + DetailSections.COLUMN_BOTTOM_SAFE_DP}）",
-            viewportGapDp + DetailSections.COLUMN_BOTTOM_SAFE_DP >= 40f)
         // 2b) QA-VC28-02 + vc32 G-06：中段行被视口裁切时用底部纸底渐隐柔化（10 → 16 设计 dp）；其它页面默认关闭
         assertEquals(16f, DetailActivity.VERTICAL_BOTTOM_FADE_DP)
         assertTrue("视口底部渐隐 14–18 设计 dp", DetailActivity.VERTICAL_BOTTOM_FADE_DP in 14f..18f)
@@ -1690,8 +1597,7 @@ class DetailContentTest {
         assertTrue("尾注含 1px rule_weak 细线 + 尾注文案",
             sections.contains("setBackgroundColor(context.color(R.color.rule_weak))") && sections.contains("TvRadii.hairlinePx(), 1f"))
         // 共用常量不动（其它页不受影响）
-        assertEquals(38f, TvActivity.CONTENT_BOTTOM_MARGIN_DP)
-        assertEquals(28f, TvActivity.HINT_BAR_HEIGHT_DP)
+        assertEquals(27f, TvActivity.CONTENT_BOTTOM_MARGIN_DP)
 
         // 3) 视口 clip / 滚动条逻辑保持：按 height 裁剪、不额外减 padding；等高 fillViewport 不变
         assertTrue("FocusableScrollView 视口裁剪仍按 height（padding 0）", scroll.contains("sy + height"))
@@ -1723,6 +1629,16 @@ class DetailContentTest {
     @Test
     fun coldStartPreloadsFontsAndRecipeOffMainThread() {
         val detail = mainKotlin("DetailActivity.kt")
+        val loadStart = detail.indexOf("private fun loadRecipe()")
+        val loadEnd = detail.indexOf("private fun warmDetailExtrasAsync()", loadStart)
+        assertTrue("应能定位 loadRecipe", loadStart >= 0 && loadEnd > loadStart)
+        val loadBlock = detail.substring(loadStart, loadEnd)
+        val fastPathIdx = loadBlock.indexOf("if (repo.isCatalogLoaded)")
+        val launchIdx = loadBlock.indexOf("lifecycleScope.launch")
+        assertTrue(
+            "热缓存命中应走同步快路径且在冷启动异步分支之前",
+            fastPathIdx >= 0 && launchIdx > fastPathIdx && loadBlock.substring(fastPathIdx, launchIdx).contains("onRecipeReady("),
+        )
         val ioStart = detail.indexOf("withContext(Dispatchers.IO)")
         val ioEnd = detail.indexOf("result.fold(", ioStart)
         assertTrue("应能定位 IO 预载块", ioStart >= 0 && ioEnd > ioStart)
@@ -1736,7 +1652,7 @@ class DetailContentTest {
         val buildBlock = detail.substring(buildStart, buildEnd)
         assertFalse("buildContent 不做文件 / 仓库 IO", buildBlock.contains("File(") || buildBlock.contains("readText") || buildBlock.contains("repo.preload"))
         assertTrue("封面走 Glide 异步绑定（RecipeCoverView.bind）", detail.contains("cover.bind(recipe, paletteMap, full = true)"))
-        assertTrue("当前步高亮延后到首帧后（post）", detail.contains("rightScroll.post { updateActiveStep(rightScroll.scrollY) }"))
+        assertFalse("不再有当前步高亮延后调用", detail.contains("updateActiveStep"))
     }
 
     /**
@@ -1879,49 +1795,57 @@ class DetailContentTest {
     }
 
     /**
-     * vc32 G-01：当前步高亮极淡（8% 朱砂，底色 alpha ≤0x20，不再用浓砖红 cinnabar_soft），
-     * 保留左侧朱砂 2–3dp 竖条；且只有步骤栏获焦才启用高亮（首屏默认焦点在「加入今晚菜单」不罩步骤 1）。
+     * HTC-20261229-STEP-NO-HIGHLIGHT：移除右栏「操作步骤」选中条目高亮（浅朱砂底 + 朱砂左条），
+     * 滚动时不再给步骤行挂 active 背景，同时保持平滑垂直滚动与 StepHighlighter / StepSpans 行内关键词高亮。
      */
     @Test
-    fun currentStepHighlightIsVeryLightAndOnlyWhenStepsColumnFocused() {
+    fun stepRowsDoNotGetActiveBackgroundOnScrollWhileScrollingAndKeywordHighlightRemainIntact() {
         val sections = mainKotlin("ui/DetailSections.kt")
         val detail = mainKotlin("DetailActivity.kt")
-        assertTrue("当前步高亮走 cinnabar_wash 极淡底",
-            sections.contains("fillColor = context.color(R.color.cinnabar_wash)"))
-        assertFalse("当前步高亮不再用 cinnabar_soft 浓砖红",
-            sections.contains("fillColor = context.color(R.color.cinnabar_soft)"))
-        assertTrue("保留左侧朱砂竖条 2–3 设计 dp",
-            DetailSections.STEP_BAR_WIDTH_DP in 2f..3f &&
-                sections.contains("barColor = context.color(R.color.cinnabar)"))
+        val content = mainKotlin("ui/DetailContent.kt")
 
-        val colorMap = Regex("<color name=\"([^\"]+)\">#([0-9A-Fa-f]{6,8})</color>")
-            .findAll(resFile("values/colors.xml"))
-            .associate { it.groupValues[1] to it.groupValues[2].uppercase() }
-        val wash = colorMap["cinnabar_wash"] ?: error("colors.xml 缺少 cinnabar_wash")
-        val alpha = wash.take(2).toInt(16)
-        assertTrue("高亮底 alpha ≤ 0x20（6–8% 朱砂，实际 0x${wash.take(2)}）", alpha <= 0x20)
-        assertTrue("高亮底 alpha ≥ 0x0C（仍可见，实际 0x${wash.take(2)}）", alpha >= 0x0C)
-        assertEquals("高亮底 RGB 仍为朱砂 #B0422A", "B0422A", wash.takeLast(6))
+        // 1) DetailSections：无 StepRowHolder / setActive / activeBackground / activeStepBackground / ActiveStepDrawable / 常量
+        for (removed in listOf(
+            "StepRowHolder",
+            "setActive",
+            "activeBackground",
+            "activeStepBackground",
+            "ActiveStepDrawable",
+            "STEP_HIGHLIGHT_RADIUS_DP",
+            "STEP_BAR_WIDTH_DP",
+            "cinnabar_wash",
+        )) {
+            assertFalse("DetailSections 不应再包含 $removed", sections.contains(removed))
+        }
 
-        // 未聚焦步骤栏 → 不启用高亮（-1）；获焦后才按最靠顶步骤高亮
-        val tops = listOf(40, 140, 320)
-        assertEquals(-1, DetailContent.highlightedStepIndex(tops, 0, stepsFocused = false))
-        assertEquals(-1, DetailContent.highlightedStepIndex(tops, 200, stepsFocused = false))
-        assertEquals(-1, DetailContent.highlightedStepIndex(emptyList(), 0, stepsFocused = true))
-        assertEquals(0, DetailContent.highlightedStepIndex(tops, 0, stepsFocused = true))
-        assertEquals(1, DetailContent.highlightedStepIndex(tops, 140, stepsFocused = true))
-        assertEquals(2, DetailContent.highlightedStepIndex(tops, 999, stepsFocused = true))
+        // 2) DetailActivity：无 activeStep / stepsFocused / updateActiveStep / stepRows / rightScroll 滚动高亮监听
+        for (removed in listOf(
+            "activeStep",
+            "stepsFocused",
+            "updateActiveStep",
+            "bindStepsFocusState",
+            "stepRows",
+            "setOnScrollChangeListener",
+        )) {
+            assertFalse("DetailActivity 不应再包含 $removed", detail.contains(removed))
+        }
 
-        // 源码护栏：初始 stepsFocused = false；焦点进入 / 离开步骤栏切换高亮；滚动监听仍更新
-        assertTrue("初始未聚焦步骤栏", detail.contains("private var stepsFocused: Boolean = false"))
-        assertTrue("高亮索引走 highlightedStepIndex(stepsFocused)",
-            detail.contains("DetailContent.highlightedStepIndex(rows.map { it.row.top }, scrollY, stepsFocused)"))
-        assertTrue("步骤栏焦点态绑定 rightScroll / stepsAnchor",
-            detail.contains("bindStepsFocusState(rightScroll)") &&
-                detail.contains("stepsAnchor?.let { bindStepsFocusState(it) }"))
-        assertTrue("滚动监听仍更新当前步",
-            detail.contains("rightScroll.setOnScrollChangeListener") &&
-                detail.contains("rightScroll.post { updateActiveStep(rightScroll.scrollY) }"))
+        // 3) DetailContent：无 activeStepIndex / highlightedStepIndex
+        assertFalse("DetailContent 不应再包含 activeStepIndex", content.contains("activeStepIndex"))
+        assertFalse("DetailContent 不应再包含 highlightedStepIndex", content.contains("highlightedStepIndex"))
+
+        // 4) 平滑垂直滚动、整栏焦点环与步骤行内关键词高亮保持完好
+        assertTrue("保留平滑垂直滚动（handleAnchorScrollKey + smoothScrollBy）",
+            detail.contains("handleAnchorScrollKey") && detail.contains("rightScroll.smoothScrollBy"))
+        assertTrue("保留整栏焦点环（bindColumnFocus + overlayFocusRing）",
+            detail.contains("bindColumnFocus(anchor, rightCard, rightScroll)") &&
+                detail.contains("scroll.overlayFocusRing = if (hasFocus) ring else null"))
+        assertTrue("保留步骤行内关键词与数字着色（StepSpans.build + keywordBold + cinnabar）",
+            sections.contains("StepSpans.build(") &&
+                sections.contains("keywordBold = true") &&
+                sections.contains("numberColor = context.color(R.color.cinnabar)"))
+        assertTrue("保留 StepHighlighter.stripMarkdown 清洗",
+            content.contains("StepHighlighter.stripMarkdown("))
     }
 
     /**

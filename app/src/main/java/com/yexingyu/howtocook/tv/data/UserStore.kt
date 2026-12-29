@@ -1,4 +1,4 @@
-package com.yexingyu.howtocook.tv.data
+﻿package com.yexingyu.howtocook.tv.data
 
 import java.io.File
 
@@ -75,6 +75,7 @@ class UserStore(
     /** 旧字段 recipeId → uid（仅对 uid 为空的旧条目做一次性迁移）；今晚菜单去空白 / 去重（保序）。 */
     private fun normalize(loaded: UserState): UserState = loaded.copy(
         tonightMenu = normalizeUids(loaded.tonightMenu),
+        focusMemory = normalizeFocusMemory(loaded.focusMemory),
         favorites = loaded.favorites.map { entry ->
             if (entry.uid.isBlank() && entry.recipeId.isNotBlank()) {
                 FavoriteEntry(uid = SourceIds.uidOf(SourceIds.DEFAULT, entry.recipeId), addedAt = entry.addedAt)
@@ -218,8 +219,123 @@ class UserStore(
         persist()
     }
 
+    // ---- CATALOG-UX P0：页面焦点记忆（上次真实焦点；给推荐 / 分类 / 收藏 / 最近 / 搜索恢复焦点）----
+
+    /**
+     * 读某页的焦点记忆。**null = 该页没有记录 / 首次进入**（调用方走默认焦点）。
+     * screenKey 见 [FocusScreens]（recommend / catalog / favorites / recent / search）；读取时同样归一（trim + 小写）。
+     */
+    @Synchronized
+    fun focusMemory(screenKey: String): FocusMemory? {
+        val key = normalizeFocusScreen(screenKey) ?: return null
+        return state.focusMemory[key]?.takeIf { it.hasContent }
+    }
+
+    /**
+     * 保存某页的焦点记忆（同 screenKey 覆盖；写完立即持久化）。
+     *
+     * - 空白 screenKey / 全字段都为 null 的记忆 -> 返回 false，不写盘（清记录请用 [clearFocusMemory]）；
+     * - 字符串字段归一：trim + 去控制字符 + 长度上限（256），空白 -> null；负数 itemIndex / scrollX / scrollY -> null；
+     * - [FocusMemory.updatedAt] 一律用 [clock] 重写；
+     * - 超过 [MAX_FOCUS_SCREENS] 个 screenKey 时淘汰最久没更新的一条；
+     * - 内容完全没变 -> 返回 true 但不重复写盘（updatedAt 也不动）。
+     */
+    @Synchronized
+    fun saveFocusMemory(screenKey: String, memory: FocusMemory): Boolean {
+        val key = normalizeFocusScreen(screenKey) ?: return false
+        val normalized = normalizeFocus(memory)
+        if (!normalized.hasContent) return false
+        val existing = state.focusMemory[key]
+        if (existing != null && existing.copy(updatedAt = 0L) == normalized.copy(updatedAt = 0L)) return true
+        val stamped = normalized.copy(updatedAt = clock())
+        val others = state.focusMemory.filterKeys { it != key }
+        val merged = (others + (key to stamped))
+            .entries
+            .sortedByDescending { it.value.updatedAt }
+            .take(MAX_FOCUS_SCREENS)
+            .associate { it.key to it.value }
+        state = state.copy(focusMemory = merged)
+        persist()
+        return true
+    }
+
+    /** 清掉某一页的焦点记忆（没有该页记录时不落盘）。 */
+    @Synchronized
+    fun clearFocusMemory(screenKey: String) {
+        val key = normalizeFocusScreen(screenKey) ?: return
+        if (!state.focusMemory.containsKey(key)) return
+        state = state.copy(focusMemory = state.focusMemory.filterKeys { it != key })
+        persist()
+    }
+
+    /** 清掉全部页面的焦点记忆（空时不落盘）。 */
+    @Synchronized
+    fun clearAllFocusMemory() {
+        if (state.focusMemory.isEmpty()) return
+        state = state.copy(focusMemory = emptyMap())
+        persist()
+    }
+
+    /** screenKey 归一：trim + 小写 + 去控制字符 + 长度上限；空白 -> null。 */
+    private fun normalizeFocusScreen(screenKey: String): String? {
+        val key = stripControl(screenKey).trim().lowercase().take(MAX_FOCUS_SCREEN_LEN)
+        return key.ifEmpty { null }
+    }
+
+    private fun cleanText(value: String?): String? {
+        val t = value?.let { stripControl(it) }?.trim().orEmpty()
+        return t.take(MAX_FOCUS_TEXT_LEN).ifEmpty { null }
+    }
+
+    private fun stripControl(text: String): String {
+        if (text.none { it.code < 0x20 || it.code == 0x7F }) return text
+        return text.filterNot { it.code < 0x20 || it.code == 0x7F }
+    }
+
+    /** 记忆归一（字段清洗 + 去空 + 负值置 null + 空 context 置 null）。 */
+    private fun normalizeFocus(memory: FocusMemory): FocusMemory {
+        val context = memory.context?.let {
+            FocusMemoryContext(
+                categoryKey = cleanText(it.categoryKey),
+                filterKey = cleanText(it.filterKey),
+                query = cleanText(it.query),
+            )
+        }?.takeIf { it.hasContent }
+        return FocusMemory(
+            focusTag = cleanText(memory.focusTag),
+            recipeUid = cleanText(memory.recipeUid),
+            itemIndex = memory.itemIndex?.takeIf { it >= 0 },
+            scrollY = memory.scrollY?.takeIf { it >= 0 },
+            scrollX = memory.scrollX?.takeIf { it >= 0 },
+            context = context,
+            updatedAt = 0L,
+        )
+    }
+
+    /** 载入归一：清洗每个 screenKey 与记忆、丢无效项、按 updatedAt 新->旧 截到条数上限。 */
+    private fun normalizeFocusMemory(loaded: Map<String, FocusMemory>): Map<String, FocusMemory> {
+        if (loaded.isEmpty()) return emptyMap()
+        val out = LinkedHashMap<String, FocusMemory>()
+        for ((rawKey, rawMemory) in loaded) {
+            val key = normalizeFocusScreen(rawKey) ?: continue
+            val cleaned = normalizeFocus(rawMemory).copy(updatedAt = rawMemory.updatedAt.coerceAtLeast(0L))
+            if (!cleaned.hasContent) continue
+            val existing = out[key]
+            if (existing == null || cleaned.updatedAt >= existing.updatedAt) out[key] = cleaned
+        }
+        return out.entries
+            .sortedByDescending { it.value.updatedAt }
+            .take(MAX_FOCUS_SCREENS)
+            .associate { it.key to it.value }
+    }
+
     companion object {
         const val MAX_RECENTS = 30
         const val STATE_FILE_NAME = "howtocook-user-state.json"
+
+        /** CATALOG-UX P0：焦点记忆最多保留的页面条数。 */
+        const val MAX_FOCUS_SCREENS = 16
+        const val MAX_FOCUS_SCREEN_LEN = 64
+        const val MAX_FOCUS_TEXT_LEN = 256
     }
 }

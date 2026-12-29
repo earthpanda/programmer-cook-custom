@@ -55,6 +55,14 @@ class HowToCookApplication : Application() {
     @Volatile
     private var loadedActive: ActivePackLoad? = null
 
+    /**
+     * CATALOG-UX P2（vc60）：活动数据包仓库热缓存——同一数据包身份（packId+版本+内外包 root）复用同一个
+     * 已解析的 [com.yexingyu.howtocook.tv.data.RecipeRepository]，数据包切换 / 回滚 / 坏包时按矩阵失效。
+     */
+    val activePackCache: com.yexingyu.howtocook.tv.data.ActivePackCache by lazy {
+        com.yexingyu.howtocook.tv.data.ActivePackCache()
+    }
+
     val activePack: MenuPack
         get() = ensureActive().pack
 
@@ -127,10 +135,12 @@ class HowToCookApplication : Application() {
         val t0 = StartupTrace.nowMs()
         val packs = menuPacks
         val tPacks = StartupTrace.nowMs()
-        val loaded = menuPacks.loadActiveRepositoryFast(BuildConfig.VERSION_CODE)
+        val fast = menuPacks.loadActiveRepositoryFast(BuildConfig.VERSION_CODE)
+        // vc60（CATALOG-UX P2）：同一数据包身份复用热缓存里的已解析仓库（命中即跳过重新打开 / 后续再解析）
+        val loaded = withCachedRepository(fast)
         StartupTrace.markExtra(
             "resolve_active_done",
-            "menuPacks=${tPacks - t0}ms loadFast=${StartupTrace.nowMs() - tPacks}ms total=${StartupTrace.nowMs() - t0}ms",
+            "menuPacks=${tPacks - t0}ms loadFast=${StartupTrace.nowMs() - tPacks}ms total=${StartupTrace.nowMs() - t0}ms cached=${loaded !== fast}",
         )
         if (loaded.fellBackToBuiltin) {
             Log.w(TAG, "外部数据包不可用，已自动回退内置包：${loaded.fallbackReason}")
@@ -139,8 +149,34 @@ class HowToCookApplication : Application() {
             if (!broken.isBuiltin) {
                 broken.rootDir?.let { dir -> runCatching { dir.deleteRecursively() } }
             }
+            activePackCache.onPackBroken(loaded.attemptedPack.packId)
         }
         return loaded
+    }
+
+    /**
+     * vc60（CATALOG-UX P2）：把 [ActivePackLoad] 里的仓库换成热缓存里的同一份——
+     * 命中 → 直接用已解析的仓库实例（不再 parse 3MB recipes.json / search-index / tips）；
+     * 未命中 → 把本次打开的仓库放进缓存（LRU 上限 2）。
+     */
+    private fun withCachedRepository(load: ActivePackLoad): ActivePackLoad {
+        val cached = activePackCache.cached(load.pack)
+        if (cached != null) {
+            return if (cached === load.repository) load else load.copy(repository = cached)
+        }
+        activePackCache.remember(load.pack, load.repository)
+        return load
+    }
+
+    /**
+     * vc60：切换 / 回滚时先看缓存——活动包（非回落路径）命中已解析仓库就直接返回，不重新解析；
+     * 未命中返回 null，由调用方走完整加载。
+     */
+    private fun cachedActiveLoad(): ActivePackLoad? {
+        val fast = menuPacks.loadActiveRepositoryFast(BuildConfig.VERSION_CODE)
+        if (fast.fellBackToBuiltin) return null
+        val cached = activePackCache.cached(fast.pack) ?: return null
+        return fast.copy(repository = cached)
     }
 
     /**
@@ -149,13 +185,24 @@ class HowToCookApplication : Application() {
      */
     fun reloadActivePack(): ActivePackLoad = synchronized(this) {
         menuPacks.reload()
-        val loaded = menuPacks.loadActiveRepository(BuildConfig.VERSION_CODE)
+        // vc60（CATALOG-UX P2）：命中热缓存（例如回滚到仍在缓存里的内置包）→ 直接复用已解析仓库，不重新 parse
+        val cached = cachedActiveLoad()
+        val loaded = cached ?: menuPacks.loadActiveRepository(BuildConfig.VERSION_CODE).also { fresh ->
+            activePackCache.remember(fresh.pack, fresh.repository)
+        }
         if (loaded.fellBackToBuiltin) {
             Log.w(TAG, "外部数据包不可用，已自动回退内置包：${loaded.fallbackReason}")
             packStore.activePackId = null
             val broken = loaded.attemptedPack
             if (!broken.isBuiltin) {
                 broken.rootDir?.let { dir -> runCatching { dir.deleteRecursively() } }
+            }
+            activePackCache.onPackBroken(loaded.attemptedPack.packId)
+        } else {
+            // 新包生效：按矩阵清掉同 packId 旧版本（外部包）或外部包条目（回滚到内置包）
+            activePackCache.onPackActivated(loaded.pack)
+            if (cached != null) {
+                StartupTrace.markExtra("reload_active_cached", "pack=${loaded.pack.packId} v${loaded.pack.packVersion}")
             }
         }
         loadedActive = loaded
@@ -174,6 +221,8 @@ class HowToCookApplication : Application() {
         packStore.activePackId = null
         broken.rootDir?.let { dir -> runCatching { dir.deleteRecursively() } }
         val loaded = menuPacks.loadActiveRepository(BuildConfig.VERSION_CODE)
+        activePackCache.remember(loaded.pack, loaded.repository)
+        activePackCache.onPackBroken(broken.packId)
         loadedActive = loaded
         loaded
     }

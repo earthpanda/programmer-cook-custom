@@ -349,64 +349,9 @@ class SearchLogicTest {
         assertTrue(SearchQueries.noResultSuggestions("x", emptyList()).isEmpty())
     }
 
-    // ------------------------------------------------------------ 提示条 / BACK 策略（纯函数 + 活动侧）
+    // ------------------------------------------------------------ BACK 策略（纯函数 + 活动侧）
 
-    @Test
-    fun searchHintPolicyCoversVc28States() {
-        assertEquals(SearchFocusTarget.KEYBOARD, SearchHintPolicy.targetOf(isInput = false, inKeyboard = true))
-        assertEquals(SearchFocusTarget.CANDIDATE, SearchHintPolicy.targetOf(inCandidate = true, inKeyboard = true))
-        assertEquals(SearchFocusTarget.BIG_CARD, SearchHintPolicy.targetOf(inBigCard = true))
-        assertEquals(SearchFocusTarget.RESULT, SearchHintPolicy.targetOf(inResult = true))
-        assertEquals(SearchFocusTarget.HOT, SearchHintPolicy.targetOf(inHot = true))
-        assertEquals(SearchFocusTarget.LANDING, SearchHintPolicy.targetOf(inLanding = true))
-        assertEquals(SearchFocusTarget.SUGGESTION, SearchHintPolicy.targetOf(inSuggestion = true))
-        assertEquals(SearchFocusTarget.INPUT, SearchHintPolicy.targetOf(isInput = true))
-        assertEquals(SearchFocusTarget.NAV, SearchHintPolicy.targetOf(inNav = true))
-        assertEquals(SearchFocusTarget.NO_RESULT, SearchHintPolicy.targetOf(isInput = true, noResult = true))
-        assertEquals(SearchFocusTarget.NONE, SearchHintPolicy.targetOf())
-
-        assertEquals("方向键 停留切换 · ↓ 进入输入框 · BACK 返回", SearchHintPolicy.hintLine(SearchFocusTarget.NAV))
-        assertEquals("OK 输入 · ↓ 内容 · BACK 返回", SearchHintPolicy.hintLine(SearchFocusTarget.INPUT))
-        assertTrue(SearchHintPolicy.hintLine(SearchFocusTarget.KEYBOARD).contains("上排 ↑ 候选"))
-        assertTrue(SearchHintPolicy.hintLine(SearchFocusTarget.KEYBOARD).contains("底行 ↓ 收起"))
-        // vc32（G-10 ①）：键盘态无候选行（空输入 / 无结果）不写「上排 ↑ 候选」，固定显示「底行 ↓ 收起」
-        val keyboardNoCand = SearchHintPolicy.hintLine(SearchFocusTarget.KEYBOARD, hasCandidates = false)
-        assertFalse("无候选行不写「上排 ↑ 候选」", keyboardNoCand.contains("上排 ↑ 候选"))
-        assertTrue("无候选行仍固定显示「底行 ↓ 收起」", keyboardNoCand.contains("底行 ↓ 收起"))
-        // vc32（G-10 ②）：候选行聚焦时补「←→ 切换」与「BACK 收起」
-        val candidateLine = SearchHintPolicy.hintLine(SearchFocusTarget.CANDIDATE)
-        assertTrue(candidateLine.contains("←→ 切换"))
-        assertTrue(candidateLine.contains("BACK 收起"))
-        assertTrue(SearchHintPolicy.hintLine(SearchFocusTarget.CANDIDATE).startsWith("OK 采用"))
-        assertTrue(SearchHintPolicy.hintLine(SearchFocusTarget.LANDING).startsWith("OK 打开"))
-        assertTrue(SearchHintPolicy.hintLine(SearchFocusTarget.HOT).startsWith("OK 搜索"))
-        assertTrue(SearchHintPolicy.hintLine(SearchFocusTarget.BIG_CARD).startsWith("OK 看做法"))
-        assertTrue(SearchHintPolicy.hintLine(SearchFocusTarget.RESULT).startsWith("OK 打开"))
-        assertTrue(SearchHintPolicy.hintLine(SearchFocusTarget.SUGGESTION).startsWith("OK 换词"))
-        assertTrue(SearchHintPolicy.hintLine(SearchFocusTarget.NO_RESULT).startsWith("无匹配"))
-        val lines = SearchFocusTarget.values().map { SearchHintPolicy.hintLine(it) }
-        assertEquals("每个焦点落点一套互不相同的文案", lines.size, lines.distinct().size)
-        assertEquals("", SearchHintPolicy.RIGHT_TEXT)
-
-        val search = searchSource()
-        assertTrue(
-            "提示条文案走 SearchHintPolicy",
-            search.contains("hintBar.setHints(SearchHintPolicy.hints(target, hasCandidates), SearchHintPolicy.RIGHT_TEXT)"),
-        )
-        assertTrue("vc32 G-10：候选行是否存在按实际可见候选行判定", search.contains("private fun candidatesAvailable()"))
-        assertTrue("vc32 G-10：提示条刷新带 hasCandidates", search.contains("val hasCandidates = candidatesAvailable()"))
-        assertTrue("监听全局焦点变化", search.contains("addOnGlobalFocusChangeListener"))
-        assertTrue("焦点变化刷新提示条", search.contains("updateHintBar(newFocus)"))
-        assertTrue("按焦点落点判定文案", search.contains("focusTargetOf("))
-        assertTrue("活动侧传 noResult（有输入 0 命中）", search.contains("noResult = input.value.isNotBlank() && currentHits.isEmpty()"))
-        assertTrue("结果行带区域标记", search.contains("tag = TAG_RESULT"))
-        assertTrue("大图卡带区域标记", search.contains("tag = TAG_BIG_CARD"))
-        assertTrue("热词带区域标记", search.contains("TAG_HOT"))
-        assertTrue("顶栏焦点也进提示条分支", search.contains("inNav = topNav?.let { bar -> isInside(view, bar) } ?: false"))
-        assertFalse("旧通用提示条已移除", search.contains("\"方向键\" to \"键盘 / 结果之间移动\""))
-    }
-
-    /** vc28 BACK 逐级：浮层 → 收浮层；输入条 / 内容 → 顶栏搜索 tab；顶栏 / 其它 → 退出搜索页。 */
+    /** vc28 + vc61 S2 BACK 逐级：浮层/输入条有词 → 逐字回删；无词时浮层 → 收浮层，输入条/内容 → 顶栏搜索 tab；顶栏/其它 → 退出搜索页。 */
     @Test
     fun searchBackPolicyIsStepwise() {
         assertEquals(SearchFocusZone.OVERLAY, SearchBackPolicy.zoneFor(hasFocus = true, inOverlay = true))
@@ -422,10 +367,69 @@ class SearchLogicTest {
 
         val search = searchSource()
         assertTrue(search.contains("SearchBackPolicy.zoneFor("))
-        assertTrue(search.contains("SearchBackPolicy.onBack(zoneOf(currentFocus))"))
+        assertTrue(search.contains("SearchBackPolicy.onBack(zoneOf(currentFocus), input.value.isNotEmpty())"))
+        assertTrue("BACK 有词逐字回退", search.contains("SearchBackAction.BACKSPACE_QUERY ->"))
         assertTrue("关浮层走 closeOverlay", search.contains("SearchBackAction.CLOSE_OVERLAY -> closeOverlay(focusContent = false)"))
         assertTrue("回顶栏搜索 tab", search.contains("SearchBackAction.FOCUS_NAV -> focusTopNav()"))
         assertTrue("退出搜索页", search.contains("SearchBackAction.EXIT_SEARCH -> finish()"))
+    }
+
+    /** vc61 S2：OVERLAY/INPUT 有查询词时 BACK 先逐字删除直至清空，再收浮层或回顶栏；CONTENT/NAV/OTHER 不受 hasQuery 影响（无 back-trap）。 */
+    @Test
+    fun searchBackPolicyBackspacesQueryInOverlayAndInputBeforeSteppingOut() {
+        // OVERLAY：有词时反复 BACKSPACE_QUERY 直至清空，空串后 CLOSE_OVERLAY
+        val overlayInput = SearchInput().apply {
+            appendLetter('h')
+            appendLetter('s')
+            appendLetter('r')
+        }
+        val overlayActions = mutableListOf<SearchBackAction>()
+        repeat(4) {
+            val action = SearchBackPolicy.onBack(SearchFocusZone.OVERLAY, hasQuery = !overlayInput.isEmpty)
+            overlayActions += action
+            if (action == SearchBackAction.BACKSPACE_QUERY) overlayInput.delete()
+        }
+        assertEquals(
+            listOf(
+                SearchBackAction.BACKSPACE_QUERY,
+                SearchBackAction.BACKSPACE_QUERY,
+                SearchBackAction.BACKSPACE_QUERY,
+                SearchBackAction.CLOSE_OVERLAY,
+            ),
+            overlayActions,
+        )
+        assertTrue(overlayInput.isEmpty)
+
+        // INPUT：有词时反复 BACKSPACE_QUERY 直至清空，空串后 FOCUS_NAV
+        val fieldInput = SearchInput().apply {
+            appendLetter('a')
+            appendLetter('b')
+        }
+        val inputActions = mutableListOf<SearchBackAction>()
+        repeat(3) {
+            val action = SearchBackPolicy.onBack(SearchFocusZone.INPUT, hasQuery = !fieldInput.isEmpty)
+            inputActions += action
+            if (action == SearchBackAction.BACKSPACE_QUERY) fieldInput.delete()
+        }
+        assertEquals(
+            listOf(
+                SearchBackAction.BACKSPACE_QUERY,
+                SearchBackAction.BACKSPACE_QUERY,
+                SearchBackAction.FOCUS_NAV,
+            ),
+            inputActions,
+        )
+        assertTrue(fieldInput.isEmpty)
+
+        // CONTENT：无论 hasQuery 为 true/false 都直接 FOCUS_NAV（不劫持 BACK 造成 back-trap）
+        assertEquals(SearchBackAction.FOCUS_NAV, SearchBackPolicy.onBack(SearchFocusZone.CONTENT, hasQuery = true))
+        assertEquals(SearchBackAction.FOCUS_NAV, SearchBackPolicy.onBack(SearchFocusZone.CONTENT, hasQuery = false))
+
+        // NAV / OTHER：无论 hasQuery 为 true/false 都直接 EXIT_SEARCH
+        assertEquals(SearchBackAction.EXIT_SEARCH, SearchBackPolicy.onBack(SearchFocusZone.NAV, hasQuery = true))
+        assertEquals(SearchBackAction.EXIT_SEARCH, SearchBackPolicy.onBack(SearchFocusZone.NAV, hasQuery = false))
+        assertEquals(SearchBackAction.EXIT_SEARCH, SearchBackPolicy.onBack(SearchFocusZone.OTHER, hasQuery = true))
+        assertEquals(SearchBackAction.EXIT_SEARCH, SearchBackPolicy.onBack(SearchFocusZone.OTHER, hasQuery = false))
     }
 
     // ------------------------------------------------------------ 初始焦点 / 导航（vc22 保留 + vc28 三态）
@@ -445,20 +449,14 @@ class SearchLogicTest {
 
     @Test
     fun searchInitialFocusLandsOnCurrentNavTabThenDownToInputBar() {
-        // 纯函数：无论是否预填，进入搜索一律先落顶栏当前「搜索」tab（不自动聚焦键盘字母区）
-        assertEquals(SearchInitialFocus.NAV_TAB, SearchHintPolicy.initialFocus(hasPrefill = false, hasHits = false))
-        assertEquals(SearchInitialFocus.NAV_TAB, SearchHintPolicy.initialFocus(hasPrefill = false, hasHits = true))
-        assertEquals(SearchInitialFocus.NAV_TAB, SearchHintPolicy.initialFocus(hasPrefill = true, hasHits = false))
-        assertEquals(SearchInitialFocus.NAV_TAB, SearchHintPolicy.initialFocus(hasPrefill = true, hasHits = true))
-
         val search = searchSource()
-        assertTrue("默认焦点走 SearchHintPolicy.initialFocus", search.contains("SearchHintPolicy.initialFocus("))
+        assertTrue("默认焦点为 SearchInitialFocus.NAV_TAB", search.contains("val initialFocus = SearchInitialFocus.NAV_TAB"))
         assertTrue("顶栏自动聚焦当前 tab（autoFocusCurrentTab = true）", search.contains("autoFocusCurrentTab = true"))
         assertTrue(
             "默认焦点落顶栏「搜索」tab",
             search.contains("SearchInitialFocus.NAV_TAB ->") && search.contains("topNav?.focusTab(TopNavTab.SEARCH)"),
         )
-        assertTrue("挂载后显式套用默认焦点", search.contains("root.post { applyInitialFocus(initialFocus) }"))
+        assertTrue("挂载后显式套用默认焦点", search.contains("applyInitialFocus(initialFocus)"))
         assertFalse("不得再用 currentFocus == null 守卫挡住默认焦点", search.contains("if (currentFocus == null) firstKeyView?.requestFocus()"))
 
         // applyInitialFocus：NAV_TAB 分支先 focusTab；顶栏缺失兜底细输入条（在键盘之前；不直接 firstKeyView）
@@ -486,7 +484,10 @@ class SearchLogicTest {
         assertTrue("输入条 OK 打开输入浮层", inputBlock.contains("if (overlayOpen) focusFirstOverlayTarget() else openOverlay()"))
         assertTrue("输入条 ↓ 落内容 / 浮层首项", inputBlock.contains("KeyEvent.KEYCODE_DPAD_DOWN ->") &&
             inputBlock.contains("if (overlayOpen) focusFirstOverlayTarget() else focusContentFirst()"))
-        assertTrue("输入条 ↑ / ← 回顶栏搜索 tab", inputBlock.contains("KeyEvent.KEYCODE_DPAD_UP ->") && inputBlock.contains("focusTopNav()"))
+        assertTrue("输入条 ↑ 回顶栏搜索 tab（不再把 ← 跳到顶栏）", inputBlock.contains("KeyEvent.KEYCODE_DPAD_UP ->") && inputBlock.contains("focusTopNav()"))
+        assertTrue("输入条 ←/→ 原地消费不上下跳", inputBlock.contains("KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> true"))
+        assertFalse("输入条 ← 不再调用 focusTopNav", inputBlock.contains("KeyEvent.KEYCODE_DPAD_LEFT -> {\n                        if (!overlayOpen) focusTopNav()"))
+        assertFalse("onCatalogReady 进入搜索页不自动用 restoreFocusFromMemory 抢走顶栏搜索焦点", search.contains("restoreFocusFromMemory(saved)"))
         assertTrue("输入条不放大", search.contains("const val INPUT_FOCUS_SCALE = 1f") && search.contains("inputBar.installFocusScale(INPUT_FOCUS_SCALE)"))
 
         // 建议（热词）点击后落第一条结果 / 细输入条，不聚焦键盘字母区
@@ -525,7 +526,6 @@ class SearchLogicTest {
         assertTrue("内容从顶栏下方 CONTENT_TOP_DP 起", search.contains("TopNavBar.CONTENT_TOP_DP") && search.contains("top = contentTopInsetDp()"))
         assertTrue("顶栏缺失时回退 SAFE_TOP_DP", search.contains("TopNavBar.CONTENT_TOP_DP else TvActivity.SAFE_TOP_DP"))
         assertTrue("左右边距与顶栏对齐 SIDE_INSET_DP", search.contains("left = TopNavBar.SIDE_INSET_DP"))
-        assertTrue("提示条内边距与顶栏对齐", search.contains("hintBar.setContentInset(TopNavBar.SIDE_INSET_DP, TopNavBar.SIDE_INSET_DP)"))
         assertTrue("返回 / 输入条 ↑ 回顶栏搜索 tab", search.contains("focusTopNav()") && search.contains("topNav?.focusTab(TopNavTab.SEARCH)"))
     }
 
@@ -1406,7 +1406,7 @@ class SearchLogicTest {
     fun searchLandingFirstScreenFitsRecentCardAboveHintBar() {
         val viewport = searchLandingViewportHeightDp()
         val firstScreen = searchLandingFirstScreenHeightDp()
-        assertEquals("可用视口 405.5 设计 dp（540−52−6.5−30−8−38）", 405.5f, viewport, 0.01f)
+        assertEquals("可用视口 416.5 设计 dp（540−52−6.5−30−8−27）", 416.5f, viewport, 0.01f)
         assertTrue("落地首屏内容底 $firstScreen ≤ 可用视口 $viewport", firstScreen <= viewport)
         assertTrue("大图卡底距内容区底留 ≥ 2 设计 dp（实际 ${viewport - firstScreen}）", viewport - firstScreen >= 2f)
         assertEquals("首屏模型常量合计 390 设计 dp", 390f, firstScreen, 0.01f)
@@ -1638,9 +1638,8 @@ class SearchLogicTest {
                 close.contains("if (focusContent) {\n            focusContentFirst()\n        } else if (focusInput) {\n            focusInputBar()\n        }"),
         )
         assertTrue("关浮层恢复空态避让（结果区完整高度不被键盘遮挡）", close.contains("refreshNoResultAvoidance()"))
-        assertTrue("关浮层后 hint 按当前焦点同步", close.contains("updateHintBar(currentFocus)"))
 
-        // focusFirstResultAfterAdopt：立即请求 + post 布局完成兜底 + ensure 可见 + hint 同步
+        // focusFirstResultAfterAdopt：立即请求 + post 布局完成兜底 + ensure 可见
         val focusStart = search.indexOf("private fun focusFirstResultAfterAdopt(")
         val focusEnd = search.indexOf("private fun firstResultFocusTarget(")
         assertTrue(focusStart in 0 until focusEnd)
@@ -1652,7 +1651,6 @@ class SearchLogicTest {
             focus.contains("root.post {") && focus.contains("firstResultFocusTarget()?.requestFocusFromTouch()"),
         )
         assertTrue("落焦后按真实可视区校正滚动", focus.contains("ensureResultRowVisible(target)"))
-        assertTrue("同步结果区 hint", focus.contains("updateHintBar(currentFocus)"))
         assertTrue("浮层若被重新打开则不抢焦点", focus.contains("if (overlayOpen) return@post"))
         assertTrue("无结果可聚焦项时兜底回细输入条", focus.contains("focusInputBar()"))
 
@@ -1672,24 +1670,13 @@ class SearchLogicTest {
         )
         assertTrue("字段声明 resultPrimaryView", search.contains("private var resultPrimaryView: View? = null"))
 
-        // hint 切回结果区：大卡 / 行卡提示不含「OK 采用」
-        assertTrue(SearchHintPolicy.hintLine(SearchFocusTarget.BIG_CARD).startsWith("OK 看做法"))
-        assertTrue(SearchHintPolicy.hintLine(SearchFocusTarget.BIG_CARD).contains("BACK 返回"))
-        assertTrue(SearchHintPolicy.hintLine(SearchFocusTarget.RESULT).startsWith("OK 打开"))
-        assertFalse("大卡 hint 不再出现「采用」", SearchHintPolicy.hintLine(SearchFocusTarget.BIG_CARD).contains("采用"))
-        assertFalse("行卡 hint 不再出现「采用」", SearchHintPolicy.hintLine(SearchFocusTarget.RESULT).contains("采用"))
-        assertTrue("hint 随真实焦点变化刷新（全局焦点监听）", search.contains("updateHintBar(newFocus)"))
-        assertTrue("浮层关闭时 focusTargetOf 按 overlayOpen 判定，隐藏候选不再算 CANDIDATE",
-            search.contains("val inOverlay = overlayOpen && isInside(view, overlayHost)") &&
-                search.contains("val inCandidate = inOverlay && isInside(view, candidateRow)"))
-
         // 回归：输入条 OK / 点击才再次开浮层；结果区 ↑/↓/BACK 不重开键盘；候选实时更新仍可选
         assertTrue("输入条 OK / 点击才再次开浮层",
             search.contains("if (overlayOpen) focusFirstOverlayTarget() else openOverlay()") &&
                 search.contains("setOnClickListener { openOverlay() }"))
         assertTrue("结果卡 OK 进详情（onClick 未改）", search.contains("setOnClickListener { openDetail(recipe) }") ||
             search.contains("setOnClickListener { openDetail(hit.recipe) }"))
-        assertTrue("结果区 BACK 走 SearchBackPolicy（非重开键盘）", search.contains("SearchBackPolicy.onBack(zoneOf(currentFocus))"))
+        assertTrue("结果区 BACK 走 SearchBackPolicy（非重开键盘）", search.contains("SearchBackPolicy.onBack(zoneOf(currentFocus), input.value.isNotEmpty())"))
         assertTrue("候选随输入实时更新仍可选择（handleKey → refreshResults → rebuildCandidates）",
             search.contains("private fun handleKey(key: QwertyKey)") && search.contains("if (overlayOpen) rebuildCandidates()"))
         val handleStart = search.indexOf("private fun handleKey(key: QwertyKey)")

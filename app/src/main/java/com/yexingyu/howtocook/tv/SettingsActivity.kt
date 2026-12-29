@@ -10,6 +10,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
+import android.view.Window
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -27,9 +28,9 @@ import com.yexingyu.howtocook.tv.data.PackInstallOutcome
 import com.yexingyu.howtocook.tv.data.Recipe
 import com.yexingyu.howtocook.tv.data.RemotePackManifest
 import com.yexingyu.howtocook.tv.ui.Fonts
-import com.yexingyu.howtocook.tv.ui.HintBarSpec
-import com.yexingyu.howtocook.tv.ui.HintBarView
 import com.yexingyu.howtocook.tv.ui.HomeContent
+import com.yexingyu.howtocook.tv.ui.HorizontalFocusGuard
+import com.yexingyu.howtocook.tv.ui.Shapes
 import com.yexingyu.howtocook.tv.ui.TextMetrics
 import com.yexingyu.howtocook.tv.ui.TopNavBar
 import com.yexingyu.howtocook.tv.ui.TopNavTab
@@ -78,7 +79,6 @@ class SettingsActivity : TvActivity() {
     private lateinit var clearRecentBtn: TextView
     private lateinit var clearFavoritesBtn: TextView
     private var rollbackBtn: TextView? = null
-    private lateinit var hintBar: HintBarView
 
     /** 全站公共顶栏导航（WA 的 TopNavBar）：设置页不属于 5 个主导航，挂顶栏但不高亮任何 tab。 */
     private var topNav: TopNavBar? = null
@@ -135,14 +135,14 @@ class SettingsActivity : TvActivity() {
     }
 
     private fun loadData() {
+        if (repo.isCatalogLoaded) {
+            onCatalogReady()
+            return
+        }
         lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) { runCatching { repo.preload() } }
             result.fold(
-                onSuccess = {
-                    loaded = true
-                    buildContent()
-                    updateTexts()
-                },
+                onSuccess = { onCatalogReady() },
                 onFailure = { error ->
                     loadingView.text = getString(
                         R.string.main_status_failed,
@@ -151,6 +151,12 @@ class SettingsActivity : TvActivity() {
                 },
             )
         }
+    }
+
+    private fun onCatalogReady() {
+        loaded = true
+        buildContent()
+        updateTexts()
     }
 
     // ---------------------------------------------------------------- 布局
@@ -166,7 +172,6 @@ class SettingsActivity : TvActivity() {
             currentTab = null,
             onSelect = { tab -> onNavTabSelected(tab) },
             onSettings = { finish() },
-            onTabFocused = { tab -> updateHintBarFor(if (tab != null) topNav?.tabView(tab) else currentFocus) },
         )
         topNav = nav
         nav?.tabViews()?.forEach { tabView ->
@@ -201,7 +206,11 @@ class SettingsActivity : TvActivity() {
                 return super.requestChildRectangleOnScreen(child, rectangle, immediate)
             }
         }.apply {
-            isVerticalScrollBarEnabled = false
+            isVerticalScrollBarEnabled = true
+            isScrollbarFadingEnabled = false
+            setScrollBarStyle(View.SCROLLBARS_INSIDE_OVERLAY)
+            setScrollBarSize(dp(SCROLLBAR_SIZE_DP).coerceAtLeast(2))
+            setVerticalScrollbarThumbDrawable(Shapes.roundRect(color(R.color.rule_main), UiScale.dpf(SCROLLBAR_SIZE_DP / 2f)))
             // vc26（#3 快速连按 ↓ 重叠修复）：恢复视口裁剪（旧 clipChildren=false + clipToPadding=false 时
             // ViewGroup 不做 clipRect → 滚动中的面板会画到视口外；按钮焦点环在自身 bounds 内，吃裁剪不受影响）
             clipChildren = true
@@ -263,6 +272,7 @@ class SettingsActivity : TvActivity() {
                 id = View.generateViewId()
                 setOnClickListener { confirmRollback() }
             }
+            HorizontalFocusGuard.lockHorizontalSelf(rollback)
             rollbackBtn = rollback
             packPanel.addView(rollback, linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, height = dp(BUTTON_HEIGHT_DP), top = BUTTON_ROW_TOP_DP))
         }
@@ -366,15 +376,6 @@ class SettingsActivity : TvActivity() {
         }
         column.addView(footer, linearParams(width = ViewGroup.LayoutParams.MATCH_PARENT, top = 12f, bottom = 8f))
 
-        // 底部提示条（不展示任何内部设计标签）：OK 的说明随当前焦点按钮更新（§11.6 提示条与焦点一致）
-        hintBar = addHintBar(
-            root,
-            SettingsHints.hints(okLabelFor(null)),
-            rightText = "",
-        )
-        // 提示条左右内边距与顶栏 / 内容一致（40 设计 dp）
-        hintBar.setContentInset(TopNavBar.SIDE_INSET_DP, TopNavBar.SIDE_INSET_DP)
-        root.viewTreeObserver.addOnGlobalFocusChangeListener { _, newFocus -> updateHintBarFor(newFocus) }
         // vc26（#3）：顶栏 attach 在内容之前，内容后加会排到顶栏之后 —— 再置顶一次（顶栏永远压住滚动内容）
         topNav?.bringToFront()
         wireFocus()
@@ -458,25 +459,6 @@ class SettingsActivity : TvActivity() {
         }
     }
 
-    /** 当前焦点按钮的 OK 动作说明（提示条「OK …」跟着焦点走，不再固定写「确定」）。 */
-    private fun okLabelFor(view: View?): String = when {
-        view == null -> SettingsHints.OK_DEFAULT
-        view === checkUpdateBtn -> if (packBusy) "正在检查…" else "检查菜单更新"
-        view === appCheckBtn -> if (appBusy) "进行中…" else "检查应用更新"
-        view === appCancelBtn -> "取消下载"
-        view === rollbackBtn -> "回滚到内置数据包"
-        view === clearRecentBtn -> "清空最近观看"
-        view === clearFavoritesBtn -> "清空收藏"
-        else -> SettingsHints.OK_DEFAULT
-    }
-
-    /** 焦点区域变化 / 按钮状态变化后刷新提示条（文案相同则 [HintBarView.setHints] 不重建，不闪）。 */
-    private fun updateHintBarFor(view: View?) {
-        if (!::hintBar.isInitialized) return
-        val zone = if (view != null && isNavView(view)) SettingsHints.ZONE_NAV else SettingsHints.ZONE_ITEM
-        hintBar.setHints(SettingsHints.hints(okLabelFor(view), zone), rightText = "")
-    }
-
     /**
      * 分组（vc28 宋韵食帖）：**细双线分组头**（WA 的 [TvSurfaces.doubleRuleH]：1px rule_strong + 2 设计 dp gap + 1px rule_soft）
      * + **宋体 600 15 设计 sp 分组名**（t_1）+ 行（vc29 行高 [ROW_HEIGHT_DP] = 36 设计 dp，label 黑体 11 设计 sp，值黑体 12 设计 sp）。
@@ -554,14 +536,15 @@ class SettingsActivity : TvActivity() {
             rollback.nextFocusDownId = checkUpdateBtn.id
         }
         // ↓ 链：检查菜单更新 → 检查应用更新 → 清空最近观看 → 清空收藏
+        HorizontalFocusGuard.lockHorizontalSelf(checkUpdateBtn)
         checkUpdateBtn.nextFocusUpId = if (rollback != null) rollback.id else upId
         checkUpdateBtn.nextFocusDownId = appCheckBtn.id
         // 同行右：取消下载（仅下载中可见）与检查应用更新左右互通；↑ 同检查应用更新，↓ 同进清空最近观看
         appCheckBtn.nextFocusUpId = checkUpdateBtn.id
         appCheckBtn.nextFocusDownId = clearRecentBtn.id
-        appCancelBtn.nextFocusLeftId = appCheckBtn.id
         appCancelBtn.nextFocusUpId = checkUpdateBtn.id
         appCancelBtn.nextFocusDownId = clearRecentBtn.id
+        HorizontalFocusGuard.wireHorizontalRow(listOf(appCheckBtn, appCancelBtn))
         // ↓ 链续：清空最近观看 → 清空收藏（同行左右互通）；↑ 反向：清空收藏 → 清空最近观看 → 检查应用更新
         clearRecentBtn.nextFocusUpId = appCheckBtn.id
         clearRecentBtn.nextFocusDownId = clearFavoritesBtn.id
@@ -603,9 +586,8 @@ class SettingsActivity : TvActivity() {
         }
         appCancelBtn.nextFocusDownId = appCheckBtn.nextFocusDownId
         clearRecentBtn.nextFocusDownId = if (favoritesOn) clearFavoritesBtn.id else clearRecentBtn.id
-        clearRecentBtn.nextFocusRightId = if (favoritesOn) clearFavoritesBtn.id else clearRecentBtn.id
         clearFavoritesBtn.nextFocusUpId = if (recentOn) clearRecentBtn.id else appCheckBtn.id
-        clearFavoritesBtn.nextFocusLeftId = if (recentOn) clearRecentBtn.id else clearFavoritesBtn.id
+        HorizontalFocusGuard.wireHorizontalRow(listOf(clearRecentBtn, clearFavoritesBtn))
     }
 
     /** 行首 ← / 行尾 → 原地停住：ACTION_DOWN 且是 [edgeKey] 时消费事件（焦点不动）。 */
@@ -706,7 +688,7 @@ class SettingsActivity : TvActivity() {
     private fun renderAppUpdateUi() {
         if (!::appUpdateStatusValue.isInitialized) return
         val app = application as HowToCookApplication
-        appVersionValue.text = app.appUpdateClient.currentVersionLabel()
+        appVersionValue.text = "v${BuildConfig.VERSION_NAME}"
         appUpdateStatusValue.text = when {
             appBusyStatus != null -> appBusyStatus
             appUpdateStatusSummary != null -> appUpdateStatusSummary
@@ -728,9 +710,7 @@ class SettingsActivity : TvActivity() {
         appCancelBtn.visibility = if (appDownloading) View.VISIBLE else View.GONE
         appCancelBtn.isEnabled = appDownloading
         appCancelBtn.isFocusable = appDownloading
-        appCheckBtn.nextFocusRightId = if (appDownloading) appCancelBtn.id else View.NO_ID
-        // 按钮文案 / 可用态变了 → 提示条「OK …」同步（如 检查应用更新 → 重试 / 正在下载…）
-        updateHintBarFor(currentFocus)
+        HorizontalFocusGuard.wireHorizontalRow(listOf(appCheckBtn, appCancelBtn))
     }
 
     private fun checkAppUpdate() {
@@ -768,21 +748,23 @@ class SettingsActivity : TvActivity() {
     private fun promptAppUpdate(manifest: AppUpdateManifest) {
         val app = application as HowToCookApplication
         val currentName = BuildConfig.VERSION_NAME
-        TvConfirmDialog(
-            context = this,
-            title = "发现新版本 v${manifest.versionName}（当前 $currentName）",
-            message = "当前 ${app.appUpdateClient.currentVersionLabel()} · 新版本 ${manifest.versionLabel()}" +
-                " · ${formatUpdateSize(manifest.size)}。\n" +
-                "下载后校验大小、SHA-256、应用标识、版本与签名；失败或过慢会自动换线路。",
-            confirmText = "更新",
-            cancelText = "稍后",
-            onConfirm = { startAppDownload(manifest) },
-            onCancel = {
-                appUpdateStatusSummary = "已推迟 v${manifest.versionName} 的更新提示"
-                appPendingManifest = null
-                renderAppUpdateUi()
-            },
-        ).show()
+        showGuardedDialog(
+            TvConfirmDialog(
+                context = this,
+                title = "发现新版本 v${manifest.versionName}（当前 $currentName）",
+                message = "当前 ${app.appUpdateClient.currentVersionLabel()} · 新版本 ${manifest.versionLabel()}" +
+                    " · ${formatUpdateSize(manifest.size)}。\n" +
+                    "下载后校验大小、SHA-256、应用标识、版本与签名；失败或过慢会自动换线路。",
+                confirmText = "更新",
+                cancelText = "稍后",
+                onConfirm = { startAppDownload(manifest) },
+                onCancel = {
+                    appUpdateStatusSummary = "已推迟 v${manifest.versionName} 的更新提示"
+                    appPendingManifest = null
+                    renderAppUpdateUi()
+                },
+            ),
+        )
     }
 
     private fun startAppDownload(manifest: AppUpdateManifest) {
@@ -930,8 +912,6 @@ class SettingsActivity : TvActivity() {
         checkUpdateBtn.alpha = if (packBusy) 0.45f else 1f
         if (hadFocus && !checkUpdateBtn.isFocused) checkUpdateBtn.requestFocus()
         updateSpinner.visibility = if (packBusy) View.VISIBLE else View.GONE
-        // 按钮文案 / 可用态变了 → 提示条「OK …」同步（如 检查菜单更新 → 重试 / 正在检查…）
-        updateHintBarFor(currentFocus)
     }
 
     // ---------------------------------------------------------------- 检查菜单更新 / 下载 / 回滚
@@ -966,20 +946,22 @@ class SettingsActivity : TvActivity() {
     private fun promptUpdate(manifest: RemotePackManifest) {
         val app = application as HowToCookApplication
         val currentVersion = app.activePack.packVersion
-        TvConfirmDialog(
-            context = this,
-            title = "发现新菜单数据包 v${manifest.packVersion}（当前 v$currentVersion）",
-            message = "共 ${manifest.recipeCount} 道菜谱 · ${manifest.sources.size} 个来源 · ${formatPackSize(manifest.size)}。\n" +
-                "校验大小与 SHA-256 通过后才切换；失败保留当前数据包，可重试。",
-            confirmText = "更新",
-            cancelText = "稍后",
-            onConfirm = { startPackUpdate(manifest) },
-            onCancel = {
-                app.packUpdateClient.dismiss(manifest)
-                updateStatusSummary = "已推迟 v${manifest.packVersion} 的更新提示"
-                renderUpdateUi()
-            },
-        ).show()
+        showGuardedDialog(
+            TvConfirmDialog(
+                context = this,
+                title = "发现新菜单数据包 v${manifest.packVersion}（当前 v$currentVersion）",
+                message = "共 ${manifest.recipeCount} 道菜谱 · ${manifest.sources.size} 个来源 · ${formatPackSize(manifest.size)}。\n" +
+                    "校验大小与 SHA-256 通过后才切换；失败保留当前数据包，可重试。",
+                confirmText = "更新",
+                cancelText = "稍后",
+                onConfirm = { startPackUpdate(manifest) },
+                onCancel = {
+                    app.packUpdateClient.dismiss(manifest)
+                    updateStatusSummary = "已推迟 v${manifest.packVersion} 的更新提示"
+                    renderUpdateUi()
+                },
+            ),
+        )
     }
 
     private fun startPackUpdate(manifest: RemotePackManifest) {
@@ -1019,15 +1001,17 @@ class SettingsActivity : TvActivity() {
         val app = application as HowToCookApplication
         val active = app.activePack
         val activeText = if (!active.isBuiltin) "已下载数据包（v${active.packVersion}）" else "外部数据包记录"
-        TvConfirmDialog(
-            context = this,
-            title = "回滚到内置数据包？",
-            message = "将删除${activeText}并恢复内置数据包。收藏与最近观看保留。",
-            confirmText = "回滚",
-            cancelText = "取消",
-            danger = true,
-            onConfirm = { doRollback() },
-        ).show()
+        showGuardedDialog(
+            TvConfirmDialog(
+                context = this,
+                title = "回滚到内置数据包？",
+                message = "将删除${activeText}并恢复内置数据包。收藏与最近观看保留。",
+                confirmText = "回滚",
+                cancelText = "取消",
+                danger = true,
+                onConfirm = { doRollback() },
+            ),
+        )
     }
 
     private fun doRollback() {
@@ -1065,20 +1049,22 @@ class SettingsActivity : TvActivity() {
             toast("没有最近观看记录")
             return
         }
-        TvConfirmDialog(
-            context = this,
-            title = "清空最近观看？",
-            message = "将删除 ${store.recentCount()} 道最近观看记录，操作不可撤销。",
-            confirmText = "清空",
-            cancelText = "取消",
-            danger = true,
-            onConfirm = {
-                store.clearRecents()
-                toast("已清空最近观看")
-                updateTexts()
-                root.post { focusAfterStorageChange() }
-            },
-        ).show()
+        showGuardedDialog(
+            TvConfirmDialog(
+                context = this,
+                title = "清空最近观看？",
+                message = "将删除 ${store.recentCount()} 道最近观看记录，操作不可撤销。",
+                confirmText = "清空",
+                cancelText = "取消",
+                danger = true,
+                onConfirm = {
+                    store.clearRecents()
+                    toast("已清空最近观看")
+                    updateTexts()
+                    root.post { focusAfterStorageChange() }
+                },
+            ),
+        )
     }
 
     private fun confirmClearFavorites() {
@@ -1086,20 +1072,63 @@ class SettingsActivity : TvActivity() {
             toast("没有收藏")
             return
         }
-        TvConfirmDialog(
-            context = this,
-            title = "清空收藏？",
-            message = clearFavoritesMessage(store.favoriteCount()),
-            confirmText = "清空",
-            cancelText = "取消",
-            danger = true,
-            onConfirm = {
-                store.clearFavorites()
-                toast("已清空收藏")
-                updateTexts()
-                root.post { focusAfterStorageChange() }
-            },
-        ).show()
+        showGuardedDialog(
+            TvConfirmDialog(
+                context = this,
+                title = "清空收藏？",
+                message = clearFavoritesMessage(store.favoriteCount()),
+                confirmText = "清空",
+                cancelText = "取消",
+                danger = true,
+                onConfirm = {
+                    store.clearFavorites()
+                    toast("已清空收藏")
+                    updateTexts()
+                    root.post { focusAfterStorageChange() }
+                },
+            ),
+        )
+    }
+
+    /** Dialog 拥有独立 Window（不经过 TvActivity.dispatchKeyEvent），需为按钮行与 Window 补齐水平带守卫。 */
+    private fun showGuardedDialog(dialog: TvConfirmDialog): TvConfirmDialog {
+        dialog.show()
+        dialog.window?.let { win ->
+            val buttons = collectFocusableViews(win.decorView)
+            if (buttons.size > 1) {
+                HorizontalFocusGuard.wireHorizontalRow(buttons)
+            } else if (buttons.size == 1) {
+                HorizontalFocusGuard.lockHorizontalSelf(buttons[0])
+            }
+            val origCallback = win.callback
+            if (origCallback != null) {
+                win.callback = object : Window.Callback by origCallback {
+                    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+                        if (origCallback.dispatchKeyEvent(event)) return true
+                        if (event.action == KeyEvent.ACTION_DOWN && HorizontalFocusGuard.isHorizontalKey(event.keyCode)) {
+                            return HorizontalFocusGuard.handleUnconsumedHorizontalKey(win.currentFocus, event.keyCode)
+                        }
+                        return false
+                    }
+                }
+            }
+        }
+        return dialog
+    }
+
+    private fun collectFocusableViews(root: View): List<View> {
+        val result = ArrayList<View>()
+        fun walk(v: View) {
+            if (v.visibility != View.VISIBLE) return
+            if (v.isFocusable) result.add(v)
+            if (v is ViewGroup) {
+                for (i in 0 until v.childCount) {
+                    walk(v.getChildAt(i))
+                }
+            }
+        }
+        walk(root)
+        return result
     }
 
     companion object {
@@ -1187,6 +1216,9 @@ class SettingsActivity : TvActivity() {
          */
         const val SCROLL_FOCUS_PAD_DP = 8f
 
+        /** 设置页滚动条宽度（设计 dp）：2（浅褐 rule_main #D9C9AE 圆角滑块，常显不淡出，与分类磁贴列一致）。 */
+        const val SCROLLBAR_SIZE_DP = 2f
+
         /** 清空按钮不可用（0 条）时的置灰透明度（vc32 G-11）。 */
         const val CLEAR_DISABLED_ALPHA = 0.45f
 
@@ -1223,33 +1255,5 @@ class SettingsActivity : TvActivity() {
             navHeightDp: Float = TopNavBar.CONTENT_TOP_DP,
             bottomMarginDp: Float = TvActivity.CONTENT_BOTTOM_MARGIN_DP,
         ): Float = screenHeightDp - navHeightDp - bottomMarginDp
-    }
-}
-
-/**
- * v0.5.1 设置页底部提示条文案（纯逻辑，可单测）：随焦点区域切换——
- * - 顶栏导航（tab / 齿轮）：方向键 停留切换 / ↓ 设置项 / BACK 返回（vc32 G-10 全站统一）；
- * - 设置项按钮：方向键 选择、`OK …` 随当前焦点按钮切换（检查菜单更新 / 检查应用更新 / 取消下载 /
- *   回滚到内置数据包 / 清空最近观看 / 清空收藏 / 确定兜底）、BACK 返回。
- */
-object SettingsHints {
-
-    /** 焦点在设置项按钮上（默认区域）。 */
-    const val ZONE_ITEM = 0
-
-    /** 焦点在顶栏导航（tab / 齿轮设置）。 */
-    const val ZONE_NAV = 1
-
-    /** 还没有焦点时的 OK 兜底文案。 */
-    const val OK_DEFAULT = "确定"
-
-    fun hints(okLabel: String, zone: Int = ZONE_ITEM): List<Pair<String, String>> = when (zone) {
-        // vc32（G-10）：顶栏焦点统一「方向键 停留切换 · ↓ 设置项 · BACK 返回」，不再写「OK 切换页面」
-        ZONE_NAV -> HintBarSpec.navHints("设置项")
-        else -> listOf(
-            "方向键" to "选择",
-            "OK" to okLabel.ifBlank { OK_DEFAULT },
-            "BACK" to "返回",
-        )
     }
 }

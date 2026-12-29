@@ -38,7 +38,11 @@ abstract class TvActivity : ComponentActivity() {
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         TopNavBar.onKeyDown(event)
-        return super.dispatchKeyEvent(event)
+        if (super.dispatchKeyEvent(event)) return true
+        if (event.action == KeyEvent.ACTION_DOWN && HorizontalFocusGuard.isHorizontalKey(event.keyCode)) {
+            return HorizontalFocusGuard.handleUnconsumedHorizontalKey(currentFocus, event.keyCode)
+        }
+        return false
     }
 
     /** vc22：页面 pause 时取消所有顶栏的 pending dwell（切页 / 回桌面都不会误触发停留切换）。 */
@@ -83,37 +87,16 @@ abstract class TvActivity : ComponentActivity() {
     /** 设计 dp → 实际 px（见 [UiScale]）。 */
     protected fun dp(designDp: Float): Int = UiScale.dp(designDp)
 
-    protected fun addHintBar(
-        root: FrameLayout,
-        hints: List<Pair<String, String>>,
-        rightText: String? = null,
-    ): HintBarView {
-        val bar = HintBarView(this)
-        bar.setHints(hints, rightText)
-        root.addView(
-            bar,
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                UiScale.dp(HINT_BAR_HEIGHT_DP),
-                Gravity.BOTTOM,
-            ),
-        )
-        return bar
-    }
-
     protected fun toast(text: String) {
         Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
     }
 
     companion object {
-        /** 底部提示条高度（设计 dp）= 28（56px @主盒）。 */
-        const val HINT_BAR_HEIGHT_DP = 28f
-
         /**
-         * 内容区底边距（设计 dp）= 提示条 28 + 10 安全余量 = 38（76px）；
-         * 7 个页面统一 `frameParams(bottom = TvActivity.CONTENT_BOTTOM_MARGIN_DP)`，内容底 = 1004px（距提示条顶 1024px 留 20px）。
+         * 内容区底边距（设计 dp）= 27（54px @主盒，与 [SAFE_TOP_DP] 对称，满足 5% 过扫描安全线）。
+         * 7 个页面统一 `frameParams(bottom = TvActivity.CONTENT_BOTTOM_MARGIN_DP)`，内容底 = 1026px（513dp）。
          */
-        const val CONTENT_BOTTOM_MARGIN_DP = 38f
+        const val CONTENT_BOTTOM_MARGIN_DP = 27f
 
         /** 顶部安全区（设计 dp）= 27（54px @主盒，满足 41px 任务线与 54px 设计 5% 线）。 */
         const val SAFE_TOP_DP = 27f

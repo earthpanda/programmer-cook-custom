@@ -209,8 +209,8 @@ class HomeContentTest {
         assertEquals(0f, HomeContent.CONTENT_TOP_GAP_DP)
         assertEquals(0f, HomeContent.HERO_TEXT_TOP_PAD_DP)
         assertEquals(0f, HomeContent.HERO_TITLE_TOP_DP)
-        assertEquals(2f, HomeContent.HERO_FACT_TOP_DP)
-        assertEquals(3f, HomeContent.HERO_SUMMARY_TOP_DP)
+        assertEquals(3f, HomeContent.HERO_FACT_TOP_DP)
+        assertEquals(4f, HomeContent.HERO_SUMMARY_TOP_DP)
         assertEquals(4f, HomeContent.HERO_ACTIONS_TOP_DP)
         assertEquals(12f, HomeContent.HERO_KICKER_HEIGHT_DP)
         assertEquals(1.15f, HomeContent.HERO_SUMMARY_LINE_FACTOR, 0.001f)
@@ -274,8 +274,8 @@ class HomeContentTest {
         assertEquals(9f, HomeContent.TABLE_CARD_PAD_H_DP)
         assertEquals(6f, HomeContent.TABLE_CARD_PAD_V_DP)
         assertEquals(0f, HomeContent.TABLE_ROW_TOP_DP)
-        assertEquals(0f, HomeContent.SECTION_GAP_DP)
-        assertEquals(11.5f, HomeContent.SECTION_HEAD_TRIM_V_DP)
+        assertEquals(1.5f, HomeContent.SECTION_GAP_DP)
+        assertEquals(16f, HomeContent.SECTION_HEAD_TRIM_V_DP)
         // 缩略图 70×40 圆角 2.5、间距 9；水彩图标 42；菜名 15 单行；标签 9；时间 10
         assertEquals(70f, HomeContent.TABLE_COVER_WIDTH_DP)
         assertEquals(40f, HomeContent.TABLE_COVER_HEIGHT_DP)
@@ -331,26 +331,26 @@ class HomeContentTest {
      */
     @Test
     fun firstScreenVerticalRhythmKeepsFirstRowMetaAboveHintBar() {
-        // ① 校准说明：vc36 UI-005 收回 Noto Serif 不可见上下 font padding 后，Hero 211 时模型 = 491。
-        assertEquals("Hero 实测 211 + vc36 UI-005 其余常量 = 491", 491f, HomeContent.firstScreenMetaBottomDp(211f), 0.01f)
-        // ② vc36 常量下：Hero 估算 = 206（实机校准分量之和，且 > 设计最小高 195）
-        assertEquals(206f, HomeContent.heroHeightEstimateDp(), 0.01f)
+        // ① 校准说明：按实机区块头 48dp − trim(16) = 32dp 与实测卡顶到 meta 底 115.5dp，Hero 209.5 时模型 = 498。
+        assertEquals("Hero 实测 209.5 + 实机校准其余常量 = 498", 498f, HomeContent.firstScreenMetaBottomDp(209.5f), 0.01f)
+        // ② vc56 常量下：Hero 估算 = 208（实机校准分量之和，且 > 设计最小高 195）
+        assertEquals(208f, HomeContent.heroHeightEstimateDp(), 0.01f)
         assertTrue("Hero 估算应 > 195（行盒撑高）", HomeContent.heroHeightEstimateDp() > HomeContent.HERO_HEIGHT_DP)
         assertEquals(102.5f, HomeContent.HERO_TITLE_ROW_HEIGHT_DP)
-        // ③ 预期：52+0+206+0+32+0+52+0+32+0+2+119−9 = 486 盒底 → 字形底 ≈ 483（966px）≤ 495（990px，提示条 1002 之上）
+        // ③ 预期：52+0+208+1.5+32+0+52+1.5+32+0+2+115.5 = 496.5 盒底（993px ≤ 996px，距提示条 1002 留 ≥9px）→ 字形底 ≈ 493.5 ≤ 495
         val metaBottom = HomeContent.firstScreenMetaBottomDp()
-        assertEquals(486f, metaBottom, 0.01f)
-        assertEquals(495f, HomeContent.firstScreenCardBottomDp(), 0.01f)
+        assertEquals(496.5f, metaBottom, 0.01f)
+        assertEquals(505.5f, HomeContent.firstScreenCardBottomDp(), 0.01f)
         val glyphBottom = metaBottom - 3f
         assertTrue("meta 字形底 $glyphBottom 应 ≤ ${HomeContent.FIRST_SCREEN_META_TARGET_DP}（990px）", glyphBottom <= HomeContent.FIRST_SCREEN_META_TARGET_DP)
-        assertTrue("meta 盒底 $metaBottom 应 ≤ ${HomeContent.FIRST_SCREEN_SAFE_BOTTOM_DP}（498，距视口下缘 4）", metaBottom <= HomeContent.FIRST_SCREEN_SAFE_BOTTOM_DP)
+        assertTrue("meta 盒底 $metaBottom 应 ≤ ${HomeContent.FIRST_SCREEN_SAFE_BOTTOM_DP}（509，距视口下缘 4）", metaBottom <= HomeContent.FIRST_SCREEN_SAFE_BOTTOM_DP)
         assertEquals(495f, HomeContent.FIRST_SCREEN_META_TARGET_DP)
-        assertTrue("相对 vc28b 模型 514 再收 ≥ 20 设计 dp", 514f - metaBottom >= 20f)
-        // ④ 即使 Hero 实机比估算高 5 设计 dp（211）：字形底 488 仍 ≤ 495
-        assertTrue("Hero 211 时仍达标", HomeContent.firstScreenMetaBottomDp(211f) - 3f <= HomeContent.FIRST_SCREEN_META_TARGET_DP)
-        // ⑤ 收紧来源（vc36 UI-005 兼顾区块头 32dp 不裁字与首屏节奏）
+        assertTrue("相对 vc28b 模型 514 再收 ≥ 17 设计 dp", 514f - metaBottom >= 17f)
+        // ④ 即使 Hero 实机比估算高 1.5 设计 dp（209.5）：字形底 495 仍 ≤ 495
+        assertTrue("Hero 209.5 时仍达标", HomeContent.firstScreenMetaBottomDp(209.5f) - 3f <= HomeContent.FIRST_SCREEN_META_TARGET_DP)
+        // ⑤ 呼吸感间距来源（vc56 兼顾区块头 32dp 不裁字、首屏间距与「30 分钟内」meta 行完整露出）
         assertEquals(0f, HomeContent.CONTENT_TOP_GAP_DP)
-        assertEquals(0f, HomeContent.SECTION_GAP_DP)
+        assertEquals(1.5f, HomeContent.SECTION_GAP_DP)
         assertEquals(74f, HomeContent.DISH_COVER_HEIGHT_DP)
         assertEquals(-8f, HomeContent.DISH_NAME_TOP_DP)
         assertEquals(-8f, HomeContent.DISH_SUB_TOP_DP)
@@ -473,17 +473,20 @@ class HomeContentTest {
     // ---------------------------------------------------------------- 焦点链 / 裁剪 / 滚动（vc26b 及以前回归）
 
     @Test
-    fun focusChainRulesAndHints() {
-        // 提示条 OK 文案随焦点
-        assertEquals("看做法", HomeContent.okHint(HomeContent.FOCUS_TAG_HERO_DETAIL))
-        assertEquals("换一道", HomeContent.okHint(HomeContent.FOCUS_TAG_HERO_SHUFFLE))
-        assertEquals("换一桌", HomeContent.okHint(HomeContent.FOCUS_TAG_TABLE_ACTION, "换一桌"))
-        assertEquals("清空", HomeContent.okHint(HomeContent.FOCUS_TAG_TABLE_ACTION, "清空"))
-        assertEquals("打开菜谱", HomeContent.okHint(HomeContent.FOCUS_TAG_TABLE_PREFIX + "0"))
-        assertEquals("打开菜谱", HomeContent.okHint(HomeContent.dishTag("scene_within30", 3)))
-        assertEquals("查看技巧", HomeContent.okHint(HomeContent.FOCUS_TAG_TIP))
-        assertTrue("提示条三键", HomeContent.hintHints(HomeContent.FOCUS_TAG_HERO_DETAIL).map { it.first } == listOf("方向键", "OK", "BACK"))
+    fun homeMemoryCardTagExcludesPassThroughActionButtons() {
+        assertTrue(HomeContent.isMemoryCardTag(HomeContent.dishTag("scene_within30", 0)))
+        assertTrue(HomeContent.isMemoryCardTag(HomeContent.FOCUS_TAG_TABLE_PREFIX + "1"))
+        assertTrue(HomeContent.isMemoryCardTag(HomeContent.FOCUS_TAG_TIP))
+        assertFalse(HomeContent.isMemoryCardTag(HomeContent.FOCUS_TAG_HERO_DETAIL))
+        assertFalse(HomeContent.isMemoryCardTag(HomeContent.FOCUS_TAG_HERO_SHUFFLE))
+        assertFalse(HomeContent.isMemoryCardTag(HomeContent.FOCUS_TAG_TABLE_ACTION))
+        assertFalse(HomeContent.isMemoryCardTag(HomeContent.navTag("recommend")))
+        assertFalse(HomeContent.isMemoryCardTag(HomeContent.FOCUS_TAG_BANNER_UPDATE))
+        assertTrue(mainActivitySource().contains("HomeContent.isMemoryCardTag(tag)"))
+    }
 
+    @Test
+    fun focusChainRulesAndHints() {
         // 一桌菜 ↔ 动作 / Hero 连接
         assertEquals("hero_shuffle", HomeContent.tableActionUpTarget())
         assertEquals("table:0", HomeContent.heroDownTarget(cardCount = 3, hasAction = true))
@@ -495,12 +498,12 @@ class HomeContentTest {
         assertEquals(2, HomeContent.nearestByCenterX(listOf(182f, 466f, 750f), 870f))
         assertEquals(-1, HomeContent.nearestByCenterX(emptyList(), 870f))
 
-        // 焦点几何：安全带走 [56, 498]；外扩恒 0；round trip
+        // 焦点几何：安全带走 [56, 509]；外扩恒 0；round trip
         assertEquals(0f, HomeContent.focusOverflowDp(HomeContent.DISH_CARD_WIDTH_DP, TvRadii.FOCUS_SCALE), 0.0001f)
         assertEquals(1.0f, TvRadii.FOCUS_SCALE)
-        val (safeTop, safeBottom) = HomeContent.focusSafeBandDp(scrollTop = 52f, scrollBottom = 502f, topBarBottom = 52f, hintBarTop = 512f)
+        val (safeTop, safeBottom) = HomeContent.focusSafeBandDp(scrollTop = 52f, scrollBottom = 513f, topBarBottom = 52f, bottomClipDp = 513f)
         assertEquals(56f, safeTop)
-        assertEquals(498f, safeBottom)
+        assertEquals(509f, safeBottom)
 
         // 源码：焦点链规则 + Hero 回顶 + 滚动合并
         val mainLf = mainActivitySource().replace("\r\n", "\n")
@@ -512,7 +515,29 @@ class HomeContentTest {
         assertTrue("scrollHeroToTop 实现", mainLf.contains("homeScroll.post { homeScroll.scrollTo(0, 0) }"))
         assertTrue("换一道后回顶", mainLf.substring(mainLf.indexOf("private fun bindHero("), mainLf.indexOf("private fun heroTextMaxWidth(")).contains("scrollHeroToTop()"))
         assertTrue("pendingEnsure 单飞合并", mainLf.contains("private var pendingEnsure = false") && mainLf.contains("if (pendingEnsure) return") && mainLf.contains("applyEnsureFocusedVisible(currentFocus ?: v)"))
-        assertTrue("提示条跟随焦点（updateHint）", mainLf.contains("bar.setHints(HomeContent.hintHints(tag, tableActionLabel), \"\")"))
+    }
+
+    @Test
+    fun updateBannerButtonsHeightPaddingAndFocusNavigation() {
+        val mainLf = mainActivitySource().replace("\r\n", "\n")
+        val bannerFn = mainLf.substring(
+            mainLf.indexOf("private fun refreshUpdateBanner()"),
+            mainLf.indexOf("private fun startUpdate("),
+        )
+        assertFalse("提示条按钮不再使用 23dp 导致上下裁字", bannerFn.contains("height = dp(23f)"))
+        assertTrue("提示条按钮使用 26dp 高 + 零垂直内边距", bannerFn.contains("height = dp(26f)") && bannerFn.contains("setDesignPadding(13f, 0f, 13f, 0f)"))
+        assertTrue("提示条按钮移除时恢复焦点（hadBannerFocus）", bannerFn.contains("hadBannerFocus") && bannerFn.contains("focusHomeDefault()"))
+
+        val geoFn = mainLf.substring(
+            mainLf.indexOf("private fun geometricNeighbor("),
+            mainLf.indexOf("private fun verticalFallback("),
+        )
+        assertTrue(
+            "提示条按钮显式支持上下左右 D-pad 导航",
+            geoFn.contains("if (bannerButtons.contains(from))") &&
+                geoFn.contains("DIR_UP -> topNav?.tabView(TopNavTab.RECOMMEND)") &&
+                geoFn.contains("DIR_DOWN -> heroDetailBtn.takeIf { it.isFocusable }"),
+        )
     }
 
     @Test
@@ -812,8 +837,8 @@ class HomeContentTest {
         assertEquals(62f, HomeContent.TIP_ROW_HEIGHT_DP)
         assertEquals(10.5f, HomeContent.TIP_SUMMARY_SP)
         // 首屏垂直节奏模型不受影响（小技巧行在 5 个内容行之后，不压提示条）
-        assertEquals(486f, HomeContent.firstScreenMetaBottomDp(), 0.01f)
-        assertEquals(495f, HomeContent.firstScreenCardBottomDp(), 0.01f)
+        assertEquals(496.5f, HomeContent.firstScreenMetaBottomDp(), 0.01f)
+        assertEquals(505.5f, HomeContent.firstScreenCardBottomDp(), 0.01f)
         val repo = RecipeRepository(DirectoryAssetSource(RecipeRepositoryTest.assetsRoot()))
         val tips = repo.tips()
         assertTrue("tips 非空", tips.isNotEmpty())
@@ -842,6 +867,202 @@ class HomeContentTest {
             "摘要 1 行截断（maxLines=1 + END）",
             Regex("textView\\(tipSummary, HomeContent\\.TIP_SUMMARY_SP[\\s\\S]{0,200}maxLines = 1\\s+ellipsize = TextUtils\\.TruncateAt\\.END")
                 .containsMatchIn(tipFn),
+        )
+    }
+
+    // ---------------------------------------------------------------- 会话级行焦点记忆
+
+    @Test
+    fun rowKeyParsingSeparatesSceneRowsTableAndNonRowStops() {
+        val scenes = HomeContent.scenes()
+        assertEquals(5, scenes.size)
+        scenes.forEach { scene ->
+            val tag = HomeContent.dishTag(scene.key, 3)
+            assertEquals(scene.key, HomeContent.rowKeyForDishTag(tag))
+            assertEquals("dish:${scene.key}", HomeContent.rowKeyForTag(tag))
+        }
+        assertEquals(HomeContent.ROW_KEY_TABLE, HomeContent.rowKeyForTag("${HomeContent.FOCUS_TAG_TABLE_PREFIX}1"))
+        assertNull(HomeContent.rowKeyForDishTag("${HomeContent.FOCUS_TAG_TABLE_PREFIX}1"))
+        assertNull(HomeContent.rowKeyForTag(HomeContent.FOCUS_TAG_TIP))
+        assertNull(HomeContent.rowKeyForTag(HomeContent.FOCUS_TAG_HERO_DETAIL))
+        assertNull(HomeContent.rowKeyForTag(HomeContent.FOCUS_TAG_HERO_SHUFFLE))
+        assertNull(HomeContent.rowKeyForTag(HomeContent.FOCUS_TAG_TABLE_ACTION))
+        assertNull(HomeContent.rowKeyForTag(HomeContent.navTag("recommend")))
+        assertNull(HomeContent.rowKeyForTag(HomeContent.FOCUS_TAG_BANNER_UPDATE))
+        assertNull(HomeContent.rowKeyForTag(null))
+    }
+
+    @Test
+    fun tipUpReturnsToRememberedSoupCardInsteadOfGeometricCenter() {
+        val scenes = HomeContent.scenes()
+        val soupScene = scenes.last()
+        assertEquals("汤与粥", soupScene.title)
+        val soupRowKey = HomeContent.rowKeyForTag(HomeContent.dishTag(soupScene.key, 0))
+
+        val memory = HomeContent.RowFocusMemory()
+        // 用户在汤与粥行聚焦第 0 张（最左），然后 ↓ 进入今日小技巧（几何中心在第 2 张）
+        val leftCardTag = HomeContent.dishTag(soupScene.key, 0)
+        val centerCardTag = HomeContent.dishTag(soupScene.key, 2)
+        memory.record(leftCardTag)
+        memory.record(HomeContent.FOCUS_TAG_TIP) // 小技巧不应覆盖汤与粥行记忆
+
+        val resolved = memory.resolveVerticalTarget(
+            targetRowKey = soupRowKey,
+            geometricTargetTag = centerCardTag,
+            isValidTag = { true },
+        )
+        assertEquals(leftCardTag, resolved)
+    }
+
+    @Test
+    fun horizontalMoveUpdatesRowMemorySoDownThenUpReturnsToLatestCard() {
+        val scenes = HomeContent.scenes()
+        val rowA = scenes[3] // 早餐
+        val rowB = scenes[4] // 汤与粥
+        val cardA0 = HomeContent.dishTag(rowA.key, 0)
+        val cardA4 = HomeContent.dishTag(rowA.key, 4)
+        val cardB1 = HomeContent.dishTag(rowB.key, 1)
+
+        val memory = HomeContent.RowFocusMemory()
+        // 在早餐行从 A0 横移到 A4，再 ↓ 到汤与粥 B1，再 ↑ 回早餐行应回到 A4（而非 A0 或几何列 B1 对应的 A1）
+        memory.record(cardA0)
+        memory.record(cardA4)
+        memory.record(cardB1)
+
+        val targetRowKey = HomeContent.rowKeyForTag(HomeContent.dishTag(rowA.key, 1))
+        val resolved = memory.resolveVerticalTarget(
+            targetRowKey = targetRowKey,
+            geometricTargetTag = HomeContent.dishTag(rowA.key, 1),
+            isValidTag = { true },
+        )
+        assertEquals(cardA4, resolved)
+    }
+
+    @Test
+    fun perRowMemoryIsIndependentAcrossAllFiveSceneRows() {
+        val scenes = HomeContent.scenes()
+        assertEquals(5, scenes.size)
+        val memory = HomeContent.RowFocusMemory()
+        val expectedTags = listOf(
+            HomeContent.dishTag(scenes[0].key, 0),
+            HomeContent.dishTag(scenes[1].key, 3),
+            HomeContent.dishTag(scenes[2].key, 1),
+            HomeContent.dishTag(scenes[3].key, 4),
+            HomeContent.dishTag(scenes[4].key, 2),
+        )
+        expectedTags.forEach { memory.record(it) }
+        // 一桌菜与非行内控件也不会覆盖 5 个场景行
+        memory.record("${HomeContent.FOCUS_TAG_TABLE_PREFIX}2")
+        memory.record(HomeContent.FOCUS_TAG_HERO_DETAIL)
+        memory.record(HomeContent.FOCUS_TAG_TIP)
+
+        scenes.forEachIndexed { index, scene ->
+            val rowKey = HomeContent.rowKeyForTag(HomeContent.dishTag(scene.key, 0))
+            val fallbackTag = HomeContent.dishTag(scene.key, 9)
+            assertEquals(
+                "第 ${index + 1} 行（${scene.title}）记忆应独立保留",
+                expectedTags[index],
+                memory.resolveVerticalTarget(rowKey, fallbackTag) { true },
+            )
+        }
+        assertEquals(
+            "${HomeContent.FOCUS_TAG_TABLE_PREFIX}2",
+            memory.resolveVerticalTarget(HomeContent.ROW_KEY_TABLE, "${HomeContent.FOCUS_TAG_TABLE_PREFIX}0") { true },
+        )
+    }
+
+    @Test
+    fun rowMemoryFallsBackToGeometricNeighborWhenEmptyOrUnavailable() {
+        val scenes = HomeContent.scenes()
+        val memory = HomeContent.RowFocusMemory()
+        val row0Key = HomeContent.rowKeyForTag(HomeContent.dishTag(scenes[0].key, 0))
+        val geo0 = HomeContent.dishTag(scenes[0].key, 2)
+
+        // 尚未访问过的行 → 回退几何邻接
+        assertEquals(geo0, memory.resolveVerticalTarget(row0Key, geo0) { true })
+
+        // 记住的卡片已不可用（如被移除/隐藏/不可聚焦）→ 回退几何邻接
+        val remembered = HomeContent.dishTag(scenes[0].key, 4)
+        memory.record(remembered)
+        assertEquals(
+            geo0,
+            memory.resolveVerticalTarget(row0Key, geo0) { tag -> tag == geo0 },
+        )
+
+        // 几何目标也不可用时返回 null
+        assertNull(memory.resolveVerticalTarget(row0Key, geo0) { false })
+
+        // 源码接线检查：MainActivity 保留 vc59 lastContentFocusTag，同时接入 rowFocusMemory
+        val mainLf = mainActivitySource().replace("\r\n", "\n")
+        assertTrue(mainLf.contains("private val rowFocusMemory = HomeContent.RowFocusMemory()"))
+        assertTrue(mainLf.contains("rowFocusMemory.record(tag)"))
+        assertTrue(mainLf.contains("resolveRowFocusMemoryTarget(from, dir, rawTarget)"))
+        assertTrue(mainLf.contains("rowFocusMemory.resolveVerticalTarget(lastDishRowKey(), null, ::isValidFocusStopTag)"))
+    }
+
+    @Test
+    fun centeredScrollOffsetCentersAndClampsVerticalAndHorizontal() {
+        // 纵向居中：视口 461dp，总内容 1600dp → maxScroll = 1139
+        assertEquals(0, HomeContent.centeredScrollOffset(itemStart = 80f, itemSize = 40f, viewportSize = 461f, contentSize = 1600f))
+        // 中间行（item 中心 700，视口半高 230.5 → 469.5 → 470）
+        assertEquals(470, HomeContent.centeredScrollOffset(itemStart = 640f, itemSize = 120f, viewportSize = 461f, contentSize = 1600f))
+        // 底部小技巧行（item 中心 1540，超出 maxScroll 1139 → 钳位到 1139）
+        assertEquals(1139, HomeContent.centeredScrollOffset(itemStart = 1500f, itemSize = 80f, viewportSize = 461f, contentSize = 1600f))
+
+        // 横向居中：视口 880dp，总内容 1800dp → maxScroll = 920
+        assertEquals(0, HomeContent.centeredScrollOffset(itemStart = 0f, itemSize = 165f, viewportSize = 880f, contentSize = 1800f))
+        assertEquals(0, HomeContent.centeredScrollOffset(itemStart = 178f, itemSize = 165f, viewportSize = 880f, contentSize = 1800f))
+        // 第 5 张卡（中心 = 712 + 82.5 = 794.5，视口半宽 440 → 354.5 → 355）
+        assertEquals(355, HomeContent.centeredScrollOffset(itemStart = 712f, itemSize = 165f, viewportSize = 880f, contentSize = 1800f))
+        // 末卡（钳位到 920）
+        assertEquals(920, HomeContent.centeredScrollOffset(itemStart = 1635f, itemSize = 165f, viewportSize = 880f, contentSize = 1800f))
+
+        // 不可滚动容器（contentSize <= viewportSize，maxScroll = 0）→ 恒返回 0
+        assertEquals(0, HomeContent.centeredScrollOffset(itemStart = 500f, itemSize = 165f, viewportSize = 880f, contentSize = 880f))
+        assertEquals(0, HomeContent.centeredScrollOffset(itemStart = 300f, itemSize = 165f, viewportSize = 880f, contentSize = 700f))
+
+        // 异常/零尺寸保护
+        assertEquals(0, HomeContent.centeredScrollOffset(itemStart = 100f, itemSize = 50f, viewportSize = 0f, contentSize = 1000f))
+        assertEquals(0, HomeContent.centeredScrollOffset(itemStart = 100f, itemSize = 0f, viewportSize = 400f, contentSize = 1000f))
+
+        // 源码接线检查：MainActivity.applyEnsureFocusedVisible 使用 centeredScrollOffset 实现纵/横居中并保留 Hero 回顶与单飞合并
+        val mainLf = mainActivitySource().replace("\r\n", "\n")
+        val applyFn = mainLf.substring(
+            mainLf.indexOf("private fun applyEnsureFocusedVisible(v: View)"),
+            mainLf.indexOf("private fun wireFocus()"),
+        )
+        assertTrue(applyFn.contains("HomeContent.centeredScrollOffset("))
+        assertTrue(applyFn.contains("v === heroDetailBtn || v === heroShuffleBtn || bannerButtons.contains(v)"))
+        assertTrue(applyFn.contains("smoothScrollHomeY(targetY)"))
+        assertTrue(applyFn.contains("findAncestorHorizontalScrollView(v)"))
+        assertTrue(applyFn.contains("smoothScrollRowX(hsv, targetX)"))
+    }
+
+    /**
+     * HTC-20261229-RETURN-RECOMMEND-FOCUS：
+     * 跨顶部导航 tab（分类/收藏/最近/搜索/设置）切回/返回推荐页时，焦点停在顶栏「推荐」tab（focusOwnNavTab），
+     * 不自动落到菜卡、不自动滚动、不留下 pendingRestoreMemory；从详情/小技巧按 BACK 返回时仍按既有记忆恢复原内容卡。
+     */
+    @Test
+    fun crossTabReturnToRecommendFocusesTopNavTabInsteadOfRecipeCard() {
+        val mainLf = mainActivitySource().replace("\r\n", "\n")
+        val onResumeFn = mainLf.substring(
+            mainLf.indexOf("override fun onResume()"),
+            mainLf.indexOf("override fun onPause()"),
+        )
+        assertTrue(
+            "onResume 判定跨 tab / 顶栏返回时走 stayOnRecommendNavTab",
+            onResumeFn.contains("val stayOnRecommendNavTab = returningFromTabSwitch || curTag?.startsWith(HomeContent.FOCUS_TAG_NAV_PREFIX) == true"),
+        )
+        assertTrue(
+            "跨 tab 回推荐时清理 pendingRestoreMemory 并聚焦顶栏推荐 tab",
+            onResumeFn.contains("pendingRestoreMemory = null") &&
+                onResumeFn.contains("if (stayOnRecommendNavTab) {\n                    focusOwnNavTab()"),
+        )
+        assertTrue(
+            "从详情/小技巧等非 tab 路径返回时仍恢复原内容卡并居中",
+            onResumeFn.contains("restoreHomeFocusTag(target, saved.scrollX, saved.scrollY)") &&
+                onResumeFn.contains("restoreHomeFocusTag(target)"),
         )
     }
 

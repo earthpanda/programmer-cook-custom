@@ -163,8 +163,8 @@ class FocusRingStaleTest {
             block.contains("val userMovedAway =") &&
                 block.contains("isInside(focused, inputBar)") &&
                 block.contains("if (!stillInResults && !userMovedAway)"))
-        assertTrue("vc39 结果区落焦后仍按可视区校正滚动 + 同步 hint",
-            block.contains("ensureResultRowVisible(target)") && block.contains("updateHintBar(currentFocus)"))
+        assertTrue("vc39 结果区落焦后仍按可视区校正滚动",
+            block.contains("ensureResultRowVisible(target)"))
     }
 
     private fun src(name: String): String = File(tvRoot(), name).readText(Charsets.UTF_8)

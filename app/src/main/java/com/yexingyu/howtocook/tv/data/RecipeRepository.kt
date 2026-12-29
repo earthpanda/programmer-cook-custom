@@ -4,6 +4,7 @@ import com.yexingyu.howtocook.tv.StartupTrace
 import com.yexingyu.howtocook.tv.logic.RecipeFilters
 import kotlinx.serialization.KSerializer
 import java.io.File
+import java.util.Collections
 import kotlin.random.Random
 
 /** 一次加载完成的离线数据集（recipes + search-index + placeholder + tips）。 */
@@ -111,18 +112,57 @@ class RecipeRepository(
     private val recipeByUidMap: Map<String, Recipe> get() = recipeByUidHolder.value
     private val entryById: Map<String, SearchEntry> get() = entryByIdHolder.value
 
+    /** vc61（SEARCH-FAST-BACK S1）：首字母预计算索引（首次首字母查询时按当前目录构建；null = 未就绪 → 全量扫描）。 */
+    private val fastIndexRef = java.util.concurrent.atomic.AtomicReference<SearchFastIndex?>(null)
+
+    /** vc61：纯首字母查询结果备忘（完整列表，不含 limit 截断；上限 [INITIALS_MEMO_CAP] 条）。 */
+    private val initialsMemo = java.util.LinkedHashMap<String, List<SearchHit>>()
+
+    /** 首字母预计算索引是否已就绪（未就绪时 [search] 走全量扫描，结果一致）。 */
+    val isSearchFastIndexReady: Boolean get() = fastIndexRef.get() != null
+
+    /** 丢弃首字母预计算索引与结果备忘（下次搜索按当前目录重建；换数据包本身会换新仓库实例）。 */
+    fun invalidateSearchFastIndex() {
+        fastIndexRef.set(null)
+        synchronized(initialsMemo) { initialsMemo.clear() }
+    }
+
+    /** 预热首字母索引（可放后台线程）；返回是否就绪。失败/异常 → false（调用方继续走全量扫描）。 */
+    fun warmSearchFastIndex(): Boolean = fastIndexOrNull() != null
+
+    private fun fastIndexOrNull(): SearchFastIndex? {
+        fastIndexRef.get()?.let { return it }
+        return try {
+            val built = SearchFastIndex.build(catalog.searchIndex.entries, recipeById)
+            fastIndexRef.compareAndSet(null, built)
+            fastIndexRef.get()
+        } catch (t: Throwable) {
+            null
+        }
+    }
+
     /**
      * 触发一次完整加载（可在后台线程预热；重复调用只解析一次）。
      * vc29：除 catalog（4 个 JSON）外，把页面首帧会读到的派生缓存（recipes 列表 / id 与 uid 索引 / 分类计数）
      * 也一并在调用线程（Dispatchers.IO 或进程启动预热线程）算好，避免首次 `recipeCount` / `categories()` /
      * `recipeById` 落到主线程上做 map 构建。
      */
+    /**
+     * CATALOG-UX P2（vc60）：全量目录是否**已经解析完成**（缓存/后台预热命中判定，**不触发解析**）。
+     *
+     * 为 true 时 [preload] / [catalog] / [allRecipes] 等都直接读内存里的已解析结果，
+     * 页面可据此跳过 `Dispatchers.IO` 那一跳与「正在加载菜谱…」占位帧（热切换走同步快路径）。
+     */
+    val isCatalogLoaded: Boolean get() = catalogHolder.isInitialized()
+
     fun preload(): RecipeCatalog {
         val loaded = catalog
         recipesHolder.value
         recipeByIdHolder.value
         recipeByUidHolder.value
         categoryCountHolder.value
+        // vc61：后台预热首字母预计算索引（放在 IO 线程的 preload 里，首字母查询第一次就不冷；失败不影响）
+        runCatching { fastIndexOrNull() }
         return loaded
     }
 
@@ -264,119 +304,69 @@ class RecipeRepository(
         val q = normalizeQuery(query)
         if (q.isEmpty() || limit <= 0) return emptyList()
         val asciiQuery = q.all { it.code < 0x80 }
+        // vc61（SEARCH-FAST-BACK S1）：纯首字母查询（a–z、1–4 位）走预计算索引——候选倒排 + 预小写字段；
+        // 重复查询走备忘；索引未就绪 / 构建失败 → 回退全量扫描（两边共用 scoreEntry，结果逐条一致）。
+        if (SearchFastIndex.isInitialsQuery(q)) {
+            val index = fastIndexOrNull()
+            if (index != null) {
+                synchronized(initialsMemo) {
+                    initialsMemo[q]?.let { return sliceHits(it, limit) }
+                }
+                val cand = index.candidateIndicesOrNull(q)
+                val all = Collections.unmodifiableList(
+                    if (cand == null) emptyList() else collectHits(q, asciiQuery, Int.MAX_VALUE, index, cand),
+                )
+                synchronized(initialsMemo) {
+                    if (initialsMemo.size >= INITIALS_MEMO_CAP) initialsMemo.clear()
+                    initialsMemo[q] = all
+                }
+                return sliceHits(all, limit)
+            }
+        }
+        return collectHits(q, asciiQuery, limit, null, null)
+    }
 
+    /**
+     * 测试 / 对照用：强制走「全量扫描 + 现场 lowercase」的旧路径（不打首字母索引、不读备忘）。
+     * 语义与改造前的 `search` 完全相同；[SearchFastIndexTest] 用它做 374 全量穷举比对。
+     */
+    internal fun searchFullScanForTest(query: String, limit: Int = DEFAULT_SEARCH_LIMIT): List<SearchHit> {
+        val q = normalizeQuery(query)
+        if (q.isEmpty() || limit <= 0) return emptyList()
+        return collectHits(q, q.all { it.code < 0x80 }, limit, null, null)
+    }
+
+    private fun sliceHits(hits: List<SearchHit>, limit: Int): List<SearchHit> =
+        if (hits.size <= limit) hits else hits.subList(0, limit).toList()
+
+    /** 打分 + 排序（[fastIndex] / [candidates] 非空 = 只扫候选；否则扫全量，字段现场 lowercase）。 */
+    private fun collectHits(
+        q: String,
+        asciiQuery: Boolean,
+        limit: Int,
+        fastIndex: SearchFastIndex?,
+        candidates: IntArray?,
+    ): List<SearchHit> {
         val hits = ArrayList<SearchHit>()
-        for (entry in catalog.searchIndex.entries) {
-            val recipe = recipeById[entry.id] ?: continue
-            val matched = LinkedHashSet<MatchField>()
-            var score = 0
-            val name = entry.name.lowercase()
-            val pinyin = entry.pinyin.lowercase()
-            val initials = entry.initials.lowercase()
-
-            // 1) 精确：完整菜名 / 完整全拼 / 菜名整词结尾 / 全拼整词结尾
-            when {
-                name == q -> {
-                    score += 1000
-                    matched += MatchField.EXACT
-                    matched += MatchField.NAME
-                }
-                asciiQuery && pinyin.isNotEmpty() && pinyin == q -> {
-                    score += 960
-                    matched += MatchField.EXACT
-                    matched += MatchField.PINYIN
-                }
-                q.length >= EXACT_SUFFIX_MIN && name.endsWith(q) -> {
-                    score += 900
-                    matched += MatchField.EXACT
-                    matched += MatchField.NAME
-                }
-                q.length >= EXACT_SUFFIX_MIN && asciiQuery && pinyin.endsWith(q) -> {
-                    score += 860
-                    matched += MatchField.EXACT
-                    matched += MatchField.PINYIN
-                }
-                name.startsWith(q) -> {
-                    score += 720
-                    matched += MatchField.NAME
-                }
-                name.contains(q) -> {
-                    score += 520
-                    matched += MatchField.NAME
-                }
+        if (fastIndex != null && candidates != null) {
+            for (i in candidates) {
+                val e = fastIndex.entries[i]
+                scoreEntry(
+                    e.entry, e.recipe, q, asciiQuery,
+                    e.nameLower, e.pinyinLower, e.initialsLower,
+                    e.aliasesLower, e.ingredientsLower, e.toolsLower, e.tagsLower, e.searchTextLower,
+                )?.let { hits += it }
             }
-
-            entry.aliases.forEach { alias ->
-                val a = alias.lowercase()
-                if (a.isNotEmpty() && a.contains(q)) {
-                    score += if (a == q) 460 else 430
-                    matched += MatchField.ALIAS
-                }
-            }
-
-            entry.ingredients.forEach { ingredient ->
-                val text = ingredient.lowercase()
-                if (text.isNotEmpty() && text.contains(q)) {
-                    score += if (text == q) 300 else 240
-                    matched += MatchField.INGREDIENT
-                }
-            }
-
-            if (entry.tools.any { it.lowercase().contains(q) }) {
-                score += 180
-                matched += MatchField.TOOLS
-            }
-
-            if (entry.tags.any { it.lowercase().contains(q) }) {
-                score += 140
-                matched += MatchField.TAG
-            }
-
-            if (asciiQuery) {
-                // 2) 首字母：全等 > 前缀 > 整词结尾 > 中段（hsr → 简易 / 南派 / 徽派 / 湖南家常红烧肉）
-                when {
-                    initials == q -> {
-                        score += 460
-                        matched += MatchField.INITIALS
-                    }
-                    initials.startsWith(q) -> {
-                        score += 380
-                        matched += MatchField.INITIALS
-                    }
-                    q.length >= EXACT_SUFFIX_MIN && initials.endsWith(q) -> {
-                        score += 340
-                        matched += MatchField.INITIALS
-                    }
-                    initials.isNotEmpty() && initials.contains(q) -> {
-                        score += 260
-                        matched += MatchField.INITIALS
-                    }
-                }
-                // 3) 全拼：前缀（hongshao / mala / mapo）> 中段（hongshao → 简易红烧肉）；已精确命中全拼的不重复计分
-                if (MatchField.EXACT !in matched && pinyin.isNotEmpty()) {
-                    when {
-                        pinyin.startsWith(q) -> {
-                            score += 340
-                            matched += MatchField.PINYIN
-                        }
-                        q.length >= EXACT_SUFFIX_MIN && pinyin.contains(q) -> {
-                            score += 240
-                            matched += MatchField.PINYIN
-                        }
-                    }
-                }
-            }
-
-            if (score == 0) {
-                val searchText = recipe.searchText.lowercase()
-                if (searchText.contains(q)) {
-                    score += 60
-                    matched += MatchField.SEARCH_TEXT
-                }
-            }
-
-            if (matched.isNotEmpty()) {
-                hits += SearchHit(recipe, entry, score, matched)
+        } else {
+            for (entry in catalog.searchIndex.entries) {
+                val recipe = recipeById[entry.id] ?: continue
+                scoreEntry(
+                    entry, recipe, q, asciiQuery,
+                    entry.name.lowercase(), entry.pinyin.lowercase(), entry.initials.lowercase(),
+                    entry.aliases.map { it.lowercase() }, entry.ingredients.map { it.lowercase() },
+                    entry.tools.map { it.lowercase() }, entry.tags.map { it.lowercase() },
+                    recipe.searchText.lowercase(),
+                )?.let { hits += it }
             }
         }
 
@@ -386,6 +376,127 @@ class RecipeRepository(
                 .thenBy { it.entry.name },
         )
         return if (hits.size <= limit) hits else hits.subList(0, limit).toList()
+    }
+
+    /**
+     * vc61：单条打分（旧 `search` 的循环体原样抽出来）——**全量扫描与索引快路径共用本函数**，
+     * 所以两条路径的结果集 / 分数 / matchedOn / 排序一致（`SearchFastIndexTest` 有 374 全量穷举比对）。
+     */
+    private fun scoreEntry(
+        entry: SearchEntry,
+        recipe: Recipe,
+        q: String,
+        asciiQuery: Boolean,
+        name: String,
+        pinyin: String,
+        initials: String,
+        aliasesLower: List<String>,
+        ingredientsLower: List<String>,
+        toolsLower: List<String>,
+        tagsLower: List<String>,
+        searchTextLower: String,
+    ): SearchHit? {
+        val matched = LinkedHashSet<MatchField>()
+        var score = 0
+
+        // 1) 精确：完整菜名 / 完整全拼 / 菜名整词结尾 / 全拼整词结尾
+        when {
+            name == q -> {
+                score += 1000
+                matched += MatchField.EXACT
+                matched += MatchField.NAME
+            }
+            asciiQuery && pinyin.isNotEmpty() && pinyin == q -> {
+                score += 960
+                matched += MatchField.EXACT
+                matched += MatchField.PINYIN
+            }
+            q.length >= EXACT_SUFFIX_MIN && name.endsWith(q) -> {
+                score += 900
+                matched += MatchField.EXACT
+                matched += MatchField.NAME
+            }
+            q.length >= EXACT_SUFFIX_MIN && asciiQuery && pinyin.endsWith(q) -> {
+                score += 860
+                matched += MatchField.EXACT
+                matched += MatchField.PINYIN
+            }
+            name.startsWith(q) -> {
+                score += 720
+                matched += MatchField.NAME
+            }
+            name.contains(q) -> {
+                score += 520
+                matched += MatchField.NAME
+            }
+        }
+
+        aliasesLower.forEach { a ->
+            if (a.isNotEmpty() && a.contains(q)) {
+                score += if (a == q) 460 else 430
+                matched += MatchField.ALIAS
+            }
+        }
+
+        ingredientsLower.forEach { text ->
+            if (text.isNotEmpty() && text.contains(q)) {
+                score += if (text == q) 300 else 240
+                matched += MatchField.INGREDIENT
+            }
+        }
+
+        if (toolsLower.any { it.contains(q) }) {
+            score += 180
+            matched += MatchField.TOOLS
+        }
+
+        if (tagsLower.any { it.contains(q) }) {
+            score += 140
+            matched += MatchField.TAG
+        }
+
+        if (asciiQuery) {
+            // 2) 首字母：全等 > 前缀 > 整词结尾 > 中段（hsr → 简易 / 南派 / 徽派 / 湖南家常红烧肉）
+            when {
+                initials == q -> {
+                    score += 460
+                    matched += MatchField.INITIALS
+                }
+                initials.startsWith(q) -> {
+                    score += 380
+                    matched += MatchField.INITIALS
+                }
+                q.length >= EXACT_SUFFIX_MIN && initials.endsWith(q) -> {
+                    score += 340
+                    matched += MatchField.INITIALS
+                }
+                initials.isNotEmpty() && initials.contains(q) -> {
+                    score += 260
+                    matched += MatchField.INITIALS
+                }
+            }
+            // 3) 全拼：前缀 > 中段；已精确命中全拼的不重复计分
+            if (MatchField.EXACT !in matched && pinyin.isNotEmpty()) {
+                when {
+                    pinyin.startsWith(q) -> {
+                        score += 340
+                        matched += MatchField.PINYIN
+                    }
+                    q.length >= EXACT_SUFFIX_MIN && pinyin.contains(q) -> {
+                        score += 240
+                        matched += MatchField.PINYIN
+                    }
+                }
+            }
+        }
+
+        if (score == 0 && searchTextLower.contains(q)) {
+            score += 60
+            matched += MatchField.SEARCH_TEXT
+        }
+
+        if (matched.isEmpty()) return null
+        return SearchHit(recipe, entry, score, matched)
     }
 
     /** 数据层按原料名精确反查（保留给数据层 / 单测；搜索页 0.2.7 起不再展示原料推荐区块）。 */
@@ -632,5 +743,8 @@ class RecipeRepository(
 
         /** 精确「整词结尾」匹配的最短查询长度（`红烧肉` / `hongshaorou` 都 ≥3；两字查询不做结尾精确）。 */
         const val EXACT_SUFFIX_MIN = 3
+
+        /** vc61：首字母查询结果备忘条数上限（超出清空重来）。 */
+        const val INITIALS_MEMO_CAP = 64
     }
 }

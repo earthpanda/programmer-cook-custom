@@ -12,8 +12,8 @@ import com.yexingyu.howtocook.tv.data.PlaceholderPaletteMap
 import com.yexingyu.howtocook.tv.data.Recipe
 
 /**
- * 菜谱网格卡（vc28「宋韵食帖」A 方案）：**16:9 封面（圆角 3 设计 dp + 1px rule_card + 轻阴影）+ 下方无卡底直排文字**
- * —— 宋体 600 菜名（[NAME_SP] 15 设计 sp = 30px，t_1，2 行不截断）+ 黑体 meta（[SUB_SP] 10 设计 sp = 20px，t_3）。
+ * 菜谱网格卡（vc28「宋韵食帖」A 方案 / vc59 4 列紧凑化）：**16:9 封面（圆角 3 设计 dp + 1px rule_card + 轻阴影）+ 下方无卡底直排文字**
+ * —— 宋体 600 菜名（[NAME_SP] 14 设计 sp = 28px，t_1，2 行安全）+ 黑体 meta（[SUB_SP] 10 设计 sp = 20px，t_3）。
  * 卡片本身**不设底色 / 不设描边 / 不叠纹理**（纹理只在底层 backdrop）；纸卡只留给覆盖层（首页一桌菜 / 设置）。
  * - 焦点环画在内容之外：卡片外层（FocusableCardView 的绘制边界）四周留内边距
  *   [CARD_PAD_H_DP]（9）/ [CARD_PAD_TOP_DP]（6）/ [CARD_PAD_BOTTOM_DP]（9），
@@ -62,21 +62,32 @@ class RecipeCardView @JvmOverloads constructor(
             cover.outlineSpotShadowColor = context.color(R.color.paper_shadow)
         }
         addView(cover, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, UiScale.dp(coverHeight)))
-        // 菜名（宋体 600 15 设计 sp）/ meta（黑体 10 设计 sp）用固定高度 + 垂直居中：2 行 / 单行卡片等高；
-        // 菜名最多 2 行、无省略号截断
+        // HTC-20261229-CARD-RHYTHM：菜名（WRAP_CONTENT + TOP 对齐）与 meta 紧跟封面下方成组排布，
+        // 消除单行菜名在 2 行固定高内垂直居中产生的上下 ~30px 割裂空白；外层 textGroup 保留统一最小高度保证同行卡等高。
+        val textGroup = LinearLayout(context).apply {
+            orientation = VERTICAL
+            gravity = Gravity.TOP
+            minimumHeight = UiScale.dp(TEXT_BLOCK_MIN_HEIGHT_DP)
+        }
         nameView = context.textView("", nameDesignSp, context.color(R.color.t_1))
         nameView.typeface = Fonts.serifSemiBold(context)
         nameView.maxLines = NAME_LINES
-        nameView.ellipsize = null
-        nameView.gravity = Gravity.CENTER_VERTICAL
-        TextMetrics.applySafeTitle(nameView)
-        addView(nameView, linearParams(height = UiScale.dp(NAME_AREA_DP), top = NAME_TOP_DP))
+        nameView.gravity = Gravity.TOP
+        TextMetrics.applyCompactSafeTitle(nameView)
+        textGroup.addView(
+            nameView,
+            linearParams(
+                height = LayoutParams.WRAP_CONTENT,
+                top = NAME_TOP_DP,
+            ),
+        )
         subView = context.textView("", subDesignSp, context.color(R.color.t_3))
         subView.maxLines = 1
         subView.ellipsize = TextUtils.TruncateAt.END
         subView.gravity = Gravity.CENTER_VERTICAL
-        addView(subView, linearParams(height = UiScale.dp(SUB_AREA_DP)))
+        textGroup.addView(subView, linearParams(height = UiScale.dp(SUB_AREA_DP), top = SUB_TOP_DP))
         if (!showSub) subView.visibility = GONE
+        addView(textGroup, linearParams(height = LayoutParams.WRAP_CONTENT))
     }
 
     /** 卡片宽跟随列宽：按实测宽（扣除左右内边距）重算封面 16:9 高度（网格 3 列自适应）。 */
@@ -117,15 +128,15 @@ class RecipeCardView @JvmOverloads constructor(
         const val NAME_LINES = 2
 
         /**
-         * 菜名文字区高度（设计 dp）：15 设计 sp 宋体 600 × [NAME_LINES] 2 行 + 安全余量 = 47（vc36 UI-004 防 2 行底边被裁）。
+         * 菜名文字区高度（设计 dp）：14 设计 sp 宋体 600 × [NAME_LINES] 2 行 + 安全余量 = 44（防 2 行底边被裁）。
          */
         val NAME_AREA_DP = TextMetrics.safeMultiLineSerifHeightDp(NAME_SP, NAME_LINES)
 
         /** meta 文字区高度（设计 dp）：10 设计 sp（20px，行盒约 15 设计 dp）+ 1 留白。 */
         const val SUB_AREA_DP = 16f
 
-        /** 菜名字号（设计 sp）：15 = 30px（vc28 卡名档：宋体 600）。 */
-        const val NAME_SP = 15f
+        /** 菜名字号（设计 sp）：14 = 28px（4 列 156dp 文宽下 10 字菜名两行不截断，宋体 600）。 */
+        const val NAME_SP = 14f
 
         /** meta 字号（设计 sp）：10 = 20px（vc28 辅助信息档，黑体 400）。 */
         const val SUB_SP = 10f
@@ -147,8 +158,14 @@ class RecipeCardView @JvmOverloads constructor(
         /** 卡片内容下内边距（设计 dp）：≥ 9 = 环内探 5 + 留白 4，meta 底边不贴环。 */
         const val CARD_PAD_BOTTOM_DP = 9f
 
-        /** 封面与菜名之间的间距（设计 dp）：vc28 4。 */
-        const val NAME_TOP_DP = 4f
+        /** 封面与菜名之间的间距（设计 dp）：5（10px，紧凑但不贴边）。 */
+        const val NAME_TOP_DP = 5f
+
+        /** 菜名与 meta 描述之间的间距（设计 dp）：3（6px，与菜名成组，不割裂且不贴边）。 */
+        const val SUB_TOP_DP = 3f
+
+        /** 文字区（菜名+meta）统一最小高度（设计 dp）：56（单行/两行菜名同行等高，且避免多余底空）。 */
+        const val TEXT_BLOCK_MIN_HEIGHT_DP = 56f
 
         /**
          * 焦点环 + 外发光从卡片边界向内探的最大距离（设计 dp）：

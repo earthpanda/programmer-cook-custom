@@ -203,7 +203,7 @@ class PanelLayoutTest {
         assertEquals("1148×420 画布自检", emptyList<String>(), PanelLayout.check(text, 1148, 420))
 
         val stats = PanelLayout.stats(text)
-        assertEquals("vc54 紧凑 UTF-8 字节 10536（≤ 65536；vc53 10537）", 10536, stats.bytes)
+        assertEquals("GENTV-BOTTOM-TEXT 紧凑 UTF-8 字节 10568（≤ 65536）", 10568, stats.bytes)
         assertEquals("vc53 节点数 60（vc52 61 删题头辅助语 1 个 text）", 60, stats.nodes)
         assertEquals("最大深度 6（root→body→col_cat→row→tile→image）", 6, stats.maxDepth)
         assertEquals("可获焦 10（hero + 5 入口 + 4 分类）", 10, stats.focusable)
@@ -417,7 +417,7 @@ class PanelLayoutTest {
         assertEquals("vc52 入口卡 radius 11", 11, daily.getValue("radius").jsonPrimitive.content.toInt())
         assertEquals(1.0, daily.getValue("border").jsonObject.getValue("width").jsonPrimitive.content.toDouble(), 0.0001)
         assertEquals("#1AEAD9C2", daily.getValue("border").jsonObject.requiredStr("color"))
-        assertEquals("vc54 入口卡 padding 5", 5, daily.getValue("padding").jsonPrimitive.content.toInt())
+        assertEquals("GENTV-BOTTOM-TEXT 入口卡 padding [5,4,5,4]", "[5,4,5,4]", daily.getValue("padding").toString())
         assertEquals(listOf("今日推荐", "宫保鸡丁 · 90 分钟"), daily.texts())
         assertEquals("今日推荐：宫保鸡丁", daily.requiredStr("label"))
         assertEquals("howtocooktv://daily", daily.getValue("action").jsonObject.requiredStr("actionId"))
@@ -429,14 +429,14 @@ class PanelLayoutTest {
         val dailyChildren = childrenObjects(daily)
         val entryImage = dailyChildren[0]
         assertEquals("fill", entryImage.requiredStr("width"))
-        assertEquals("vc54 入口图高 72", 72, entryImage.getValue("height").jsonPrimitive.content.toInt())
+        assertEquals("GENTV-BOTTOM-TEXT 入口图高 68", 68, entryImage.getValue("height").jsonPrimitive.content.toInt())
         assertEquals("vc52 入口图 radius 7", 7, entryImage.getValue("radius").jsonPrimitive.content.toInt())
         assertEquals("cover", entryImage.requiredStr("fit"))
         assertEquals("vc48 入口照片 opacity 0.85", 0.85, entryImage.opacityOf(), 0.0001)
         assertEquals("vc54 入口标题 12.5 sp", 12.5, dailyChildren[1].getValue("size").jsonPrimitive.content.toDouble(), 0.001)
         assertEquals("bold", dailyChildren[1].requiredStr("fontWeight"))
         assertEquals("#F3EAD8", dailyChildren[1].requiredStr("color"))
-        assertEquals(listOf(2, 3, 0, 0), dailyChildren[1].getValue("margin").jsonArray.map { it.jsonPrimitive.content.toInt() })
+        assertEquals(listOf(2, 2, 0, 0), dailyChildren[1].getValue("margin").jsonArray.map { it.jsonPrimitive.content.toInt() })
         assertEquals("vc54 入口副标题 10 sp", 10.0, dailyChildren[2].getValue("size").jsonPrimitive.content.toDouble(), 0.001)
         assertEquals("#C9B9A3", dailyChildren[2].requiredStr("color"))
         assertEquals(listOf(2, 1, 0, 0), dailyChildren[2].getValue("margin").jsonArray.map { it.jsonPrimitive.content.toInt() })
@@ -1348,7 +1348,7 @@ class PanelLayoutTest {
         assertEquals(11, stats.images)
         assertEquals(0, stats.scrolls)
         assertTrue("UTF-8 字节应 ≤ 65536（实际 ${stats.bytes}）", stats.bytes <= PanelLayout.MAX_BYTES)
-        assertEquals("vc54 紧凑 UTF-8 字节 10536", 10536, stats.bytes)
+        assertEquals("GENTV-BOTTOM-TEXT 紧凑 UTF-8 字节 10568", 10568, stats.bytes)
 
         val root = layoutRoot(text)
         assertEquals(1148, root.getValue("width").jsonPrimitive.content.toInt())
@@ -1391,13 +1391,13 @@ class PanelLayoutTest {
         val rightUsed = 135 * 2 + 10
         assertEquals(bodyHeight, rightUsed)
 
-        // 入口卡内高度不溢出 116：padding 5×2 + 图 72 + 标题 + 副标题
+        // 入口卡内高度不溢出 116：padding 4×2 + 图 68 + 标题(marginTop 2) + 副标题(marginTop 1)，预留 >=6dp 防止底部文字裁切
         val fav = nodeById(text, "a_fav")
         val favChildren = childrenObjects(fav)
-        assertEquals(72, favChildren[0].getValue("height").jsonPrimitive.content.toInt())
-        assertEquals(5, fav.getValue("padding").jsonPrimitive.content.toInt())
-        val entryUsed = 5 * 2 + 72 + (3 + 12.5 * 1.3) + (1 + 10.0 * 1.3)
-        assertTrue("入口卡内容 $entryUsed 应 ≤ 116（余量 ${116 - entryUsed}dp）", entryUsed <= 116.0)
+        assertEquals(68, favChildren[0].getValue("height").jsonPrimitive.content.toInt())
+        assertEquals("[5,4,5,4]", fav.getValue("padding").toString())
+        val entryUsed = 4 * 2 + 68 + (2 + 12.5 * 1.3) + (1 + 10.0 * 1.3)
+        assertTrue("入口卡内容 $entryUsed 应 ≤ 110（余量 ${116 - entryUsed}dp）", entryUsed <= 110.0)
 
         // 文本节点数量 / 长度 / action 数量
         val textNodes = allNodes(text).filter { it.str("type") == "text" }
@@ -1498,7 +1498,7 @@ class PanelLayoutTest {
         val scaledIcon = nodeById(scaled, "a_cat_meat_dish").getValue("children").jsonArray.first() as JsonObject
         assertEquals(scaledDp(40, k15), scaledIcon.getValue("width").jsonPrimitive.content.toInt())
         assertEquals(scaledDp(40, k15), scaledIcon.getValue("height").jsonPrimitive.content.toInt())
-        assertEquals(scaledDp(72, k15), (nodeById(scaled, "a_fav").getValue("children").jsonArray.first() as JsonObject)
+        assertEquals(scaledDp(68, k15), (nodeById(scaled, "a_fav").getValue("children").jsonArray.first() as JsonObject)
             .getValue("height").jsonPrimitive.content.toInt())
         assertEquals(scaledDp(32, k15), nodeById(scaled, "a_search").getValue("height").jsonPrimitive.content.toInt())
         // 节点结构 / 文案 / 标签与 k=1 一致

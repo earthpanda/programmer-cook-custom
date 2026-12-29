@@ -18,16 +18,13 @@ import com.yexingyu.howtocook.tv.data.PlaceholderPaletteMap
 import com.yexingyu.howtocook.tv.data.Recipe
 import com.yexingyu.howtocook.tv.ui.CategoryScene
 import com.yexingyu.howtocook.tv.ui.DetailContent
-import com.yexingyu.howtocook.tv.ui.DetailFocusArea
 import com.yexingyu.howtocook.tv.ui.DetailSections
 import com.yexingyu.howtocook.tv.ui.FocusTier
 import com.yexingyu.howtocook.tv.ui.FocusVisual
 import com.yexingyu.howtocook.tv.ui.FocusableScrollView
 import com.yexingyu.howtocook.tv.ui.Fonts
-import com.yexingyu.howtocook.tv.ui.HintBarView
 import com.yexingyu.howtocook.tv.ui.RecipeCoverView
 import com.yexingyu.howtocook.tv.ui.Shapes
-import com.yexingyu.howtocook.tv.ui.StepRowHolder
 import com.yexingyu.howtocook.tv.ui.TextMetrics
 import com.yexingyu.howtocook.tv.ui.TvActivity
 import com.yexingyu.howtocook.tv.ui.TvRadii
@@ -89,11 +86,6 @@ class DetailActivity : TvActivity() {
     private lateinit var leftCard: FrameLayout
     private lateinit var rightCard: FrameLayout
     private var stepsAnchor: View? = null
-    private var stepRows: List<StepRowHolder> = emptyList()
-    private var activeStep: Int = -1
-    private var stepsFocused: Boolean = false
-    private var hintBar: HintBarView? = null
-    private var focusArea: DetailFocusArea = DetailFocusArea.TONIGHT
 
     private var recipe: Recipe? = null
     private var palettes: PlaceholderPaletteMap? = null
@@ -124,6 +116,16 @@ class DetailActivity : TvActivity() {
 
     private fun loadRecipe() {
         val recipeId = intent.getStringExtra(EXTRA_RECIPE_ID)
+        // vc68（QUICK-WINS）：仓库目录已解析完成（热缓存 / 后台预热命中）→ 同步快路径：
+        // 不经 Dispatchers.IO 那一跳、也不闪「正在加载菜谱…」占位帧（首帧直接是真实内容）；
+        // 字体等轻量预热后台补做，冷启动仍走下方的 IO 预载分支。
+        if (repo.isCatalogLoaded) {
+            warmDetailExtrasAsync()
+            val catalog = repo.catalog()
+            val found = recipeId?.let { repo.recipeById(it) }
+            onRecipeReady(catalog.palettes, found)
+            return
+        }
         lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
@@ -139,15 +141,7 @@ class DetailActivity : TvActivity() {
             }
             result.fold(
                 onSuccess = { (paletteMap, found) ->
-                    palettes = paletteMap
-                    if (found == null) {
-                        loadingView.text = "找不到这道菜谱 · 按 BACK 返回"
-                        return@fold
-                    }
-                    recipe = found
-                    store.markViewed(found.uid)
-                    buildContent(found)
-                    tonightBtn.post { if (!tonightBtn.isFocused) tonightBtn.requestFocus() }
+                    onRecipeReady(paletteMap, found)
                 },
                 onFailure = { error ->
                     loadingView.text = getString(
@@ -157,6 +151,31 @@ class DetailActivity : TvActivity() {
                 },
             )
         }
+    }
+
+    /** vc68 快路径下后台补预热字体（Fonts 内部 @Volatile 缓存）；不阻塞首帧，失败不影响。 */
+    private fun warmDetailExtrasAsync() {
+        lifecycleScope.launch(Dispatchers.IO) {
+            val app = applicationContext
+            runCatching {
+                Fonts.serifBold(app)
+                Fonts.serifSemiBold(app)
+                Fonts.tagline(app)
+            }
+        }
+    }
+
+    /** 菜谱就绪（同步快路径 / 异步 preload 成功）后的空态处理、记录最近浏览与界面构建。 */
+    private fun onRecipeReady(paletteMap: PlaceholderPaletteMap, found: Recipe?) {
+        palettes = paletteMap
+        if (found == null) {
+            loadingView.text = "找不到这道菜谱 · 按 BACK 返回"
+            return
+        }
+        recipe = found
+        store.markViewed(found.uid)
+        buildContent(found)
+        tonightBtn.post { if (!tonightBtn.isFocused) tonightBtn.requestFocus() }
     }
 
     // ------------------------------------------------------------ 页面骨架
@@ -196,8 +215,13 @@ class DetailActivity : TvActivity() {
             clipChildren = false
         }
         val frame = FrameLayout(this).apply {
-            // 相框走公共主题 helper：paper_frame + 1px rule_main + 圆角 3 设计 dp + 10% 轻阴影
-            background = TvSurfaces.frame(this@DetailActivity, TvRadii.FRAME_DP)
+            // vc57 详情专用无阴影衬框：paper_frame + 1px rule_main + 圆角 3 设计 dp（无 PaperShadowDrawable 投影）
+            background = Shapes.roundRect(
+                color(R.color.paper_frame),
+                UiScale.dpf(TvRadii.FRAME_DP),
+                color(R.color.rule_main),
+                TvRadii.hairlinePx(),
+            )
             setDesignPadding(PHOTO_FRAME_PAD_DP, PHOTO_FRAME_PAD_DP, PHOTO_FRAME_PAD_DP, PHOTO_FRAME_PAD_DP)
             clipChildren = false
         }
@@ -243,27 +267,19 @@ class DetailActivity : TvActivity() {
             clipChildren = false
         }
 
-        // 面包屑行：‹ 返回 ghost 小胶囊（1px rule_strong 圆角 4 设计 dp）+ 面包屑（分类 · 菜名）+ 右端 ZCOOL 帖号
+        // 面包屑行：面包屑（分类 · 菜名）+ 右端 ZCOOL 帖号（vc57 已移除顶部「‹ 返回」按钮）
         val crumbRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             clipChildren = false
         }
-        val backBtn = buildBackPill().apply {
-            id = View.generateViewId()
-            setOnClickListener { finish() }
-        }
-        crumbRow.addView(
-            backBtn,
-            linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, height = dp(BACK_PILL_HEIGHT_DP)),
-        )
         val crumb = textView(DetailContent.crumb(recipe), CRUMB_SP, color(R.color.t_3)).apply {
             gravity = Gravity.CENTER_VERTICAL
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             letterSpacing = 0.03f
         }
-        crumbRow.addView(crumb, linearParams(width = 0, left = 8f).apply { weight = 1f })
+        crumbRow.addView(crumb, linearParams(width = 0, left = 0f).apply { weight = 1f })
         val folio = textView(DetailContent.folioText(recipe), FOLIO_SP, color(R.color.t_3)).apply {
             typeface = Fonts.tagline(this@DetailActivity)
             gravity = Gravity.CENTER_VERTICAL
@@ -392,33 +408,11 @@ class DetailActivity : TvActivity() {
         )
         stepsAnchor = right.stepsAnchor
         columns.addView(rightCard, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
-        // 当前步骤整块高亮（淡底 card_2 + 左侧小竖条）：阅读区滚动时高亮最靠顶的步骤，不是焦点环
-        stepRows = right.stepRows
-        if (stepRows.isNotEmpty()) {
-            rightScroll.setOnScrollChangeListener { _, _, scrollY, _, _ -> updateActiveStep(scrollY) }
-            rightScroll.post { updateActiveStep(rightScroll.scrollY) }
-        }
 
-        wireFocus(backBtn)
-        // 两栏聚焦外观（vc20d）：焦点落原料栏（leftScroll）/ 步骤栏（stepsAnchor）→ 整栏 3px ring + card_2 淡底；
-        // 先挂栏外观，再由 bindHints 包装（两者串在 onFocusChangeListener 链上，互不覆盖）
+        wireFocus()
+        // 两栏聚焦外观（vc20d）：焦点落原料栏（leftScroll）/ 步骤栏（stepsAnchor）→ 整栏 3px ring + card_2 淡底
         bindColumnFocus(leftScroll, leftCard, leftScroll)
         stepsAnchor?.let { anchor -> bindColumnFocus(anchor, rightCard, rightScroll) }
-        // 底部提示条随焦点变化（§11.6）：默认在主操作「加入今晚菜单」→ 只写 OK 的真实动作
-        bindHints(backBtn, DetailFocusArea.BACK)
-        bindHints(tonightBtn, DetailFocusArea.TONIGHT)
-        bindHints(favBtn, DetailFocusArea.FAVORITE)
-        bindHints(leftScroll, DetailFocusArea.INGREDIENTS)
-        bindHints(rightScroll, DetailFocusArea.STEPS)
-        stepsAnchor?.let { bindHints(it, DetailFocusArea.STEPS) }
-        // vc32 G-01：步骤栏焦点态（未聚焦步骤栏不显示当前步高亮；stepsAnchor / 步骤浏览中才启用）
-        bindStepsFocusState(rightScroll)
-        stepsAnchor?.let { bindStepsFocusState(it) }
-        hintBar = addHintBar(
-            root,
-            DetailContent.hintsFor(DetailFocusArea.TONIGHT),
-            rightText = "",
-        )
         updateStateButtons()
     }
 
@@ -493,21 +487,19 @@ class DetailActivity : TvActivity() {
         Color.argb(alpha, Color.red(tokenColor), Color.green(tokenColor), Color.blue(tokenColor))
 
     /**
-     * 焦点链路（vc25：动作行只剩「加入今晚菜单 / 收藏」，旧来源入口已删；无小技巧行）：
-     * 顶栏「‹ 返回」→ 动作行（加入今晚菜单 ↔ 收藏；↑ 回返回）→ **↓ 一律进「操作步骤」栏**（`stepsAnchor` 锚点，
-     * 整栏 3px ring + card_2 淡底；↑↓ 滚步骤区，滚到底停住不再跳任何行）→ 滚到顶 ↑ 回动作行 → ↑ 回「‹ 返回」；
-     * 原料栏（`leftScroll`，同样整栏焦点环）与步骤栏经 ◀▶ 互通；左栏 ↑ 回返回、**底部 ↓ 原地停住**（不跳步骤栏）、各自滚动。
+     * 焦点链路（vc57 已移除顶部「‹ 返回」）：
+     * 动作行（加入今晚菜单 ↔ 收藏；↑ 停在自身）→ **↓ 一律进「操作步骤」栏**（`stepsAnchor` 锚点，
+     * 整栏 3px ring + card_2 淡底；↑↓ 滚步骤区，滚到底停住不再跳任何行）→ 滚到顶 ↑ 回动作行；
+     * 原料栏（`leftScroll`，同样整栏焦点环）与步骤栏经 ◀▶ 互通；左栏 ↑ 回「加入今晚菜单」、**底部 ↓ 原地停住**（不跳步骤栏）、各自滚动。
      */
-    private fun wireFocus(backBtn: TextView) {
-        backBtn.nextFocusDownId = tonightBtn.id
-        backBtn.nextFocusRightId = tonightBtn.id
+    private fun wireFocus() {
         // 动作行：加入今晚菜单 ↔ 收藏（收藏为行尾，→ 原地停住）
         tonightBtn.nextFocusRightId = favBtn.id
         favBtn.nextFocusLeftId = tonightBtn.id
         favBtn.nextFocusRightId = favBtn.id
-        // 动作行 ↑ 一律回顶栏「‹ 返回」（显式接线，不靠几何搜索）
-        tonightBtn.nextFocusUpId = backBtn.id
-        favBtn.nextFocusUpId = backBtn.id
+        // 动作行 ↑ 原地停住（不再指回已移除的返回按钮）
+        tonightBtn.nextFocusUpId = tonightBtn.id
+        favBtn.nextFocusUpId = favBtn.id
         // 步骤栏焦点目标 = 右栏顶部焦点锚点 stepsAnchor（方案 B；不再依赖 ScrollView 自身聚焦）
         val anchor = stepsAnchor
         if (anchor != null) {
@@ -526,9 +518,9 @@ class DetailActivity : TvActivity() {
             favBtn.nextFocusDownId = rightScroll.id
             leftScroll.nextFocusRightId = rightScroll.id
         }
-        // 原料栏（leftScroll）自身聚焦（vc20f）：←/→ 两栏互换、↑ 回返回；
+        // 原料栏（leftScroll）自身聚焦（vc20f）：←/→ 两栏互换、↑ 回「加入今晚菜单」；
         // **底部 ↓ 原地停住**（不跳步骤栏——只有 ←/→ 才在两栏间切换，沿用 nextFocusDownId 指向自身）
-        leftScroll.nextFocusUpId = backBtn.id
+        leftScroll.nextFocusUpId = tonightBtn.id
         leftScroll.nextFocusRightId = anchor?.id ?: rightScroll.id
         leftScroll.nextFocusLeftId = leftScroll.id
         leftScroll.nextFocusDownId = leftScroll.id
@@ -560,68 +552,6 @@ class DetailActivity : TvActivity() {
         val step = UiScale.dp(FocusableScrollView.SCROLL_STEP_DP).toFloat()
         rightScroll.smoothScrollBy(0, (if (forward) step else -step).toInt())
         return true
-    }
-
-    /** 焦点变化时联动底部提示条：保留控件原有的焦点动效监听（放大 / 变色），不覆盖。 */
-    private fun bindHints(view: View, area: DetailFocusArea) {
-        val previous = view.onFocusChangeListener
-        view.onFocusChangeListener = View.OnFocusChangeListener { v, hasFocus ->
-            previous?.onFocusChange(v, hasFocus)
-            if (hasFocus) refreshHints(area)
-        }
-    }
-
-    /**
-     * vc32 G-01：步骤栏焦点态 —— 只有焦点进入步骤栏（stepsAnchor 获焦 / 步骤浏览中）才启用当前步高亮；
-     * 失焦即清掉高亮（首屏默认焦点在「加入今晚菜单」时不再罩住步骤 1）。
-     */
-    private fun bindStepsFocusState(view: View) {
-        val previous = view.onFocusChangeListener
-        view.onFocusChangeListener = View.OnFocusChangeListener { v, hasFocus ->
-            previous?.onFocusChange(v, hasFocus)
-            stepsFocused = hasFocus
-            updateActiveStep(rightScroll.scrollY)
-        }
-    }
-
-    /** 按当前焦点区域（+ 今晚菜单 / 收藏状态）刷新底部提示条文案。 */
-    private fun refreshHints(area: DetailFocusArea = focusArea) {
-        focusArea = area
-        val bar = hintBar ?: return
-        val r = recipe
-        bar.setHints(
-            DetailContent.hintsFor(
-                area,
-                inTonightMenu = r != null && store.isInTonightMenu(r.uid),
-                favorite = r != null && store.isFavorite(r.uid),
-            ),
-            rightText = "",
-        )
-    }
-
-    /**
-     * 帖头「‹ 返回」ghost 小胶囊（vc28）：sans bold 11 设计 sp、高 18 设计 dp、1px `rule_strong` 描边 + 圆角 4 设计 dp，
-     * 聚焦 = 3px `ring` 焦点环（不放大、不改字重）；点击返回。
-     */
-    private fun buildBackPill(): TextView {
-        val radius = UiScale.dpf(4f)
-        val v = textView(DetailContent.BACK_LABEL, CRUMB_SP, color(R.color.t_1), bold = true).apply {
-            gravity = Gravity.CENTER
-            maxLines = 1
-            setDesignPadding(8f, 0f, 8f, 0f)
-            isClickable = true
-            isFocusable = true
-            isFocusableInTouchMode = false
-        }
-        v.background = FocusVisual.buttonStates(
-            context = this,
-            tier = FocusTier.SMALL,
-            radiusDesign = TvRadii.BTN_DP,
-            normalBg = Color.TRANSPARENT,
-            normalStroke = color(R.color.btn_ghost_line),
-            focusedBg = color(R.color.btn_ghost_bg),
-        )
-        return v
     }
 
     /**
@@ -801,20 +731,6 @@ class DetailActivity : TvActivity() {
         return v
     }
 
-    /**
-     * 当前步骤高亮（0.5.0 收敛 P0-3 + vc32 G-01）：按各步骤行顶边 + 阅读区滚动量（纯函数
-     * [DetailContent.highlightedStepIndex]）取最靠顶的步骤——**仅步骤栏获焦时启用**（未聚焦 → -1 全清），
-     * 给那一行铺极淡朱砂底 + 左侧小竖条（不是焦点环）；只在游标变化时刷一遍。
-     */
-    private fun updateActiveStep(scrollY: Int) {
-        val rows = stepRows
-        if (rows.isEmpty()) return
-        val index = DetailContent.highlightedStepIndex(rows.map { it.row.top }, scrollY, stepsFocused)
-        if (index == activeStep) return
-        activeStep = index
-        rows.forEachIndexed { i, holder -> holder.setActive(i == index) }
-    }
-
     // ------------------------------------------------------------ 状态与交互
 
     private fun updateStateButtons() {
@@ -829,8 +745,6 @@ class DetailActivity : TvActivity() {
             favBtn.text = DetailContent.favoriteLabel(favorite)
             favBtn.contentDescription = if (favorite) "已收藏，按 OK 取消收藏" else "收藏这道菜"
         }
-        // 焦点在动作行时，按钮文案变了（加入 / 移出今晚菜单、收藏 / 取消收藏）→ 提示条同步刷新
-        refreshHints()
     }
 
     companion object {
@@ -863,7 +777,6 @@ class DetailActivity : TvActivity() {
         const val HERO_TITLE_TOP_DP = 4f
         const val SECTION_GAP_DP = 8f
         const val CRUMB_ROW_HEIGHT_DP = 18f
-        const val BACK_PILL_HEIGHT_DP = 18f
 
         /** 字号（设计 sp）：菜名 52 serifBold / 面包屑·帖号 11 / 图注 10 / 事实条 11（数字 16 粗体）/ 摘要 12 / 按钮 13。 */
         const val TITLE_SP = 52f

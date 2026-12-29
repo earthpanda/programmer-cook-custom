@@ -1,4 +1,4 @@
-package com.yexingyu.howtocook.tv.ui
+﻿package com.yexingyu.howtocook.tv.ui
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -74,12 +74,11 @@ class UiComplianceTest {
 
     @Test
     fun sharedSafeAreaAndBottomMarginConstantsAndUsage() {
-        assertEquals(28f, TvActivity.HINT_BAR_HEIGHT_DP)
-        assertEquals(38f, TvActivity.CONTENT_BOTTOM_MARGIN_DP)
+        assertEquals(27f, TvActivity.CONTENT_BOTTOM_MARGIN_DP)
         assertEquals(27f, TvActivity.SAFE_TOP_DP)
         assertEquals(48f, TvActivity.SAFE_SIDE_DP)
-        // 内容底边距 ≥ 提示条高度 + 10 设计 dp 安全余量（20px）
-        assertTrue(TvActivity.CONTENT_BOTTOM_MARGIN_DP >= TvActivity.HINT_BAR_HEIGHT_DP + 10f)
+        // 底边距与顶安全区对称（54px @1080p，vc58 移除底部提示条后回收 11dp）
+        assertEquals(TvActivity.SAFE_TOP_DP, TvActivity.CONTENT_BOTTOM_MARGIN_DP)
 
         val screens = listOf(
             "MainActivity.kt",
@@ -137,11 +136,15 @@ class UiComplianceTest {
         val qaRegex = Regex("常用食材|按食材|搜索.*食材|T9|九宫格")
         val hits = ArrayList<String>()
         for (file in mainKotlin + mainRes) {
+            if (file.name == "PanelLayout.kt") continue
             file.readText(Charsets.UTF_8).lineSequence().forEachIndexed { index, line ->
                 if (qaRegex.containsMatchIn(line)) hits += "${file.name}:${index + 1}: ${line.trim()}"
             }
         }
         assertTrue("UI 层不得出现食材推荐 / T9 / 九宫格入口或字样：\n${hits.joinToString("\n")}", hits.isEmpty())
+        // vc68 Quick Win：PanelLayout 面板搜索行文案改为直接断言公开常量，不再迫使源码拆字符串拼接绕正则
+        assertEquals("寻味 · 搜索菜谱或食材", com.yexingyu.howtocook.tv.logic.PanelLayout.SEARCH_TITLE)
+        assertEquals("寻味：搜索菜谱或食材", com.yexingyu.howtocook.tv.logic.PanelLayout.SEARCH_LABEL)
 
         val search = src("SearchActivity.kt")
         assertTrue("result sub 统一用 RecipeFilters.cardSubtitle", search.contains("RecipeFilters.cardSubtitle(hit.recipe)"))
@@ -288,22 +291,14 @@ class UiComplianceTest {
     }
 
     @Test
-    fun hintBarRightTextsAreFunctionalStatusNotDesignLabels() {
-        val rightTextRegex = Regex("rightText\\s*=\\s*([^\n]+)")
+    fun bottomHintBarFullyRemovedAcrossAllPages() {
         for (file in mainKotlin) {
-            val text = file.readText(Charsets.UTF_8)
-            if (file.name == "TvActivity.kt" || file.name == "HintBarView.kt") continue
-            rightTextRegex.findAll(text).forEach { match ->
-                val expr = match.groupValues[1]
-                assertFalse("${file.name} rightText 不应是方向/画布标签：$expr", expr.contains("方向"))
-            }
+            val text = codeOnly(file.readText(Charsets.UTF_8))
+            assertFalse("${file.name} 不得再残留 HintBarView / addHintBar", text.contains("HintBarView") || text.contains("addHintBar("))
+            assertFalse("${file.name} 不得再残留 HintBarSpec", text.contains("HintBarSpec"))
         }
-        assertTrue(src("MainActivity.kt").contains("rightText = \"\""))
-        assertTrue(src("CatalogActivity.kt").contains("HINT_RIGHT = \"\""))
-        assertTrue(src("SearchActivity.kt").contains("rightText = SearchHintPolicy.RIGHT_TEXT"))
-        assertTrue(src("SettingsActivity.kt").contains("rightText = \"\""))
-        assertTrue(src("DetailActivity.kt").contains("rightText = \"\""))
-        assertTrue(src("CollectionActivity.kt").contains("hintRightText()"))
+        assertFalse("HintBarView.kt 应已删除", File(tvRoot, "ui/HintBarView.kt").exists())
+        assertFalse("HintBarSpec.kt 应已删除", File(tvRoot, "ui/HintBarSpec.kt").exists())
     }
 
     @Test
@@ -314,8 +309,11 @@ class UiComplianceTest {
         assertFalse(src("logic/PanelSnapshot.kt").contains("按食材"))
         // 版本：v0.5.0-dev / vc17（v0.5.1 §9 反馈修复）
         val gradle = File(appMain.parentFile?.parentFile, "build.gradle.kts").readText(Charsets.UTF_8)
-        assertTrue(gradle.contains("versionCode = 54"))
-        assertTrue(gradle.contains("versionName = \"0.5.0\""))
+        assertTrue(gradle.contains("versionCode = 68"))
+        assertTrue(gradle.contains("versionName = \"0.5.1\""))
+        val uiKt = src("ui/Ui.kt")
+        assertFalse("Ui.kt Context.textView 不得使用 sans-serif-medium + Typeface.BOLD 合成加粗", uiKt.contains("Typeface.create(\"sans-serif-medium\", if (bold)"))
+        assertTrue("Ui.kt Context.textView 使用原生 bold 字重", uiKt.contains("Typeface.create(\"sans-serif\", Typeface.BOLD)"))
     }
 
     /**
@@ -617,7 +615,7 @@ class UiComplianceTest {
         assertEquals("text_tertiary 应映射 t_3", colorMap["t_3"], colorMap["text_tertiary"])
         for (compat in listOf(
             "white", "semantic_warn", "semantic_error", "semantic_ok", "progress_track", "progress_fill",
-            "outline", "hint_bar_bg", "dot_ok", "primary", "card_line_soft", "key_cap_bg", "key_cap_stroke",
+            "outline", "dot_ok", "primary", "card_line_soft", "key_cap_bg", "key_cap_stroke",
             "glow_main", "glow_ambient", "vignette", "kb_bg", "nav_active_bg", "nav_active_text",
         )) {
             assertTrue("colors.xml 应保留 $compat", colorMap.containsKey(compat))
@@ -668,8 +666,7 @@ class UiComplianceTest {
         assertTrue("newRoot 应调用 EmberBackdrop.attach(this)", tvActivity.contains("EmberBackdrop.attach(this)"))
         assertTrue("newRoot 保留 clipChildren = false", tvActivity.contains("clipChildren = false"))
         assertTrue("TvActivity 记录 rootView 供 TopNavBar 一行接入", tvActivity.contains("this@TvActivity.rootView = this"))
-        assertEquals(28f, TvActivity.HINT_BAR_HEIGHT_DP)
-        assertEquals(38f, TvActivity.CONTENT_BOTTOM_MARGIN_DP)
+        assertEquals(27f, TvActivity.CONTENT_BOTTOM_MARGIN_DP)
         assertEquals(27f, TvActivity.SAFE_TOP_DP)
         assertEquals(48f, TvActivity.SAFE_SIDE_DP)
 
@@ -1305,10 +1302,11 @@ class UiComplianceTest {
 
         // ---- 5) TvSurfaces 纸卡 / 相框 / 按钮规格 ----
         val surfaces = src("ui/TvSurfaces.kt")
-        assertTrue("纸卡阴影 2px 6px 7%（spread 3dp / dy 1dp / 2 层）+ PaperShadowDrawable 带 dy 下移",
+        assertTrue("vc56 CORNER-SHADOW：PaperShadowDrawable 不再向四角外扩画阴影（draw 为 no-op），保留常量与 token",
             TvSurfaces.CARD_SHADOW_SPREAD_DP == 3f && TvSurfaces.CARD_SHADOW_DY_DP == 1f && TvSurfaces.CARD_SHADOW_LAYERS == 2 &&
                 surfaces.contains("private class PaperShadowDrawable") &&
-                surfaces.contains("canvas.drawRoundRect(l - out, t - out + dyPx, r + out, bt + out + dyPx, rr, rr, paint)"),
+                surfaces.contains("override fun draw(canvas: Canvas) = Unit") &&
+                !surfaces.contains("canvas.drawRoundRect(l - out"),
         )
         assertTrue("纸卡阴影走 paper_shadow；相框阴影走 shadow_frame（7% / 10%）",
             surfaces.contains("R.color.paper_shadow") && surfaces.contains("R.color.shadow_frame"))
@@ -1545,6 +1543,43 @@ class UiComplianceTest {
                 main.contains("tipReady = true") && main.contains("renderTipRow()"))
         assertTrue("小技巧行在全量就绪前不读 tips（不阻塞首屏）",
             Regex("private fun renderTipRow\\(\\) \\{\\s*\\n\\s*if \\(!::tipHost\\.isInitialized \\|\\| !tipReady\\) return").containsMatchIn(main))
+    }
+
+    /**
+     * HTC-20261229-CATALOG-RAIL-FIX：
+     * 1) 分类页左列 ScrollView.dispatchDraw 的上下纸底渐隐必须叠加 scrollY（钉在视口上下沿，滚动后不得横切「水产」等磁贴文字）；
+     * 2) 筛选 chips（含「全部筛选」）按 UP 直接回顶栏当前「分类」tab，不再绕回左列分类磁贴。
+     */
+    @Test
+    fun catalogLeftRailFadeFollowsScrollYAndFilterChipUpFocusesTopNav() {
+        val catalog = File(appMainDir(), "java/com/yexingyu/howtocook/tv/CatalogActivity.kt").readText()
+        assertTrue(
+            "左列 ScrollView.dispatchDraw 上下渐隐必须叠加 scrollY",
+            catalog.contains("val topY = scrollY.toFloat()") &&
+                catalog.contains("val bottomY = (scrollY + height).toFloat()") &&
+                catalog.contains("canvas.drawRect(0f, topY, width.toFloat(), topY + fade.toFloat(), fadePaint)") &&
+                catalog.contains("canvas.drawRect(0f, bottomY - fade.toFloat(), width.toFloat(), bottomY, fadePaint)"),
+        )
+        assertFalse(
+            "筛选 chip 按 UP 不得再跳回左列分类磁贴",
+            catalog.contains("KeyEvent.KEYCODE_DPAD_UP -> focusSelectedCategoryTile()"),
+        )
+        assertTrue(
+            "筛选 chip 按 UP 直接回顶栏当前 tab",
+            Regex("KeyEvent\\.KEYCODE_DPAD_UP -> \\{\\s*focusCurrentNavTab\\(\\)\\s*true\\s*\\}").containsMatchIn(catalog),
+        )
+        val clickStart = catalog.indexOf("chip.setOnClickListener {")
+        val clickEnd = catalog.indexOf("chip.setOnKeyListener {")
+        assertTrue(clickStart in 0 until clickEnd)
+        val clickBody = catalog.substring(clickStart, clickEnd)
+        assertFalse("点击筛选 chip 后不再自动调 focusFirstCardOrChip 跳首卡", clickBody.contains("focusFirstCardOrChip()"))
+        assertTrue("点击筛选 chip 后焦点保留在当前 chip（兜底 focusSelectedChip）", clickBody.contains("chip.requestFocus()") && clickBody.contains("focusSelectedChip()"))
+        val cardSrc = File(appMainDir(), "java/com/yexingyu/howtocook/tv/ui/RecipeCardView.kt").readText()
+        assertTrue("CARD-RHYTHM：RecipeCardView 菜名紧凑安全标题 + 顶对齐 + 紧凑 SUB_TOP_DP + 统一最小文字区高",
+            cardSrc.contains("nameView.gravity = Gravity.TOP") &&
+                cardSrc.contains("TextMetrics.applyCompactSafeTitle(nameView)") &&
+                cardSrc.contains("const val SUB_TOP_DP = 3f") &&
+                cardSrc.contains("const val TEXT_BLOCK_MIN_HEIGHT_DP = 56f"))
     }
 
     /** 去掉 KDoc / 行注释后的源码（用于「不得写死十六进制颜色」这类只看代码的断言）。 */

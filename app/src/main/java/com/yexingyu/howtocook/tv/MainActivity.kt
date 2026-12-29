@@ -1,7 +1,9 @@
 package com.yexingyu.howtocook.tv
 
 import android.content.Context
+import android.animation.ObjectAnimator
 import android.content.Intent
+import android.view.animation.DecelerateInterpolator
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -23,6 +25,8 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.lifecycle.lifecycleScope
+import com.yexingyu.howtocook.tv.data.FocusMemory
+import com.yexingyu.howtocook.tv.data.FocusScreens
 import com.yexingyu.howtocook.tv.data.MenuPack
 import com.yexingyu.howtocook.tv.data.PackCheckOutcome
 import com.yexingyu.howtocook.tv.data.PackInstallOutcome
@@ -42,7 +46,6 @@ import com.yexingyu.howtocook.tv.ui.FocusTier
 import com.yexingyu.howtocook.tv.ui.FocusVisual
 import com.yexingyu.howtocook.tv.ui.FocusableCardView
 import com.yexingyu.howtocook.tv.ui.Fonts
-import com.yexingyu.howtocook.tv.ui.HintBarView
 import com.yexingyu.howtocook.tv.ui.HomeContent
 import com.yexingyu.howtocook.tv.ui.HomeScene
 import com.yexingyu.howtocook.tv.ui.LoadingMarkView
@@ -115,7 +118,6 @@ class MainActivity : TvActivity() {
     private lateinit var tipHost: LinearLayout
 
     private var topNav: TopNavBar? = null
-    private var hintBarView: HintBarView? = null
 
     /** 一桌菜右上药丸（自动搭配 = 换一桌；今晚菜单 = 清空），每次渲染重建。 */
     private var tableActionView: TextView? = null
@@ -154,6 +156,13 @@ class MainActivity : TvActivity() {
     private var autoCombo: TableCombo = TableCombo.EMPTY
     /** 最近聚焦的控件 tag（返回首页 / 重建后恢复焦点）。 */
     private var lastFocusTag: String? = null
+    private var lastContentFocusTag: String? = null
+    /** 会话级横向行焦点记忆（按行记录最后聚焦的卡片 tag；与跨页 vc59 lastContentFocusTag 独立）。 */
+    private val rowFocusMemory = HomeContent.RowFocusMemory()
+    private var returningFromTabSwitch = false
+    private var suppressingFocusSave = false
+    private var pendingRestoreMemory: FocusMemory? = null
+    private val focusSaveRunnable = Runnable { persistFocusMemoryNow() }
     private val picker: TonightPicker by lazy { TonightPicker(repo, poolProvider = { repo.homeRecipes() }) }
     private val app: HowToCookApplication get() = application as HowToCookApplication
 
@@ -232,7 +241,11 @@ class MainActivity : TvActivity() {
             val tag = stopTag[newFocus] ?: return@addOnGlobalFocusChangeListener
             if (tag != lastFocusTag) {
                 lastFocusTag = tag
-                updateHint(tag)
+            }
+            rowFocusMemory.record(tag)
+            if (HomeContent.isMemoryCardTag(tag)) {
+                lastContentFocusTag = tag
+                if (!suppressingFocusSave) scheduleSaveFocusMemory()
             }
         }
         savedHeroId = savedInstanceState?.getString(KEY_HERO_ID)
@@ -258,11 +271,11 @@ class MainActivity : TvActivity() {
             }
             return
         }
-        // §9 顶栏停留切换配套：外部带 focus_nav_tab=true 进来 → 焦点落到顶栏「推荐」tab（不触发停留切换）
+        // §9 顶栏停留切换配套：外部带 focus_nav_tab=true 进来 → 切回推荐时恢复上次内容焦点（无记忆才落默认）
         if (intent.getBooleanExtra(EXTRA_FOCUS_NAV_TAB, false)) {
             intent.removeExtra(EXTRA_FOCUS_NAV_TAB)
             if (loaded) {
-                focusOwnNavTab()
+                returningFromTabSwitch = true
             } else {
                 focusNavTabOnLaunch = true
             }
@@ -284,11 +297,19 @@ class MainActivity : TvActivity() {
             recreate()
             return
         }
-        // §11.1：从分类 / 收藏 / 搜索 / 设置返回时，焦点必须与当前页面（推荐）一致：
-        // 焦点停在顶栏（如残留 `nav:catalog`）→ 回主内容默认焦点「看做法」；
-        // 焦点丢失 → 回上次内容区焦点或默认「看做法」；内容区焦点保持（从详情返回保留原焦点）。
+        // HTC-20261229-RETURN-RECOMMEND-FOCUS：
+        // 跨顶部导航 tab（分类/收藏/最近/搜索/设置）切回/返回推荐页时，焦点停在顶栏「推荐」tab（不自动落菜卡/不自动滚到菜卡）；
+        // 从详情 / 小技巧按 BACK 返回时（非 tab 切换且当前焦点不在顶栏），按既有记忆恢复原内容卡片。
+        val saved = app.userStore.focusMemory(FocusScreens.RECOMMEND)
         val curTag = currentFocus?.let { stopTag[it] }
-        val target = HomeContent.restoreFocusTag(curTag, lastFocusTag)
+        val stayOnRecommendNavTab = returningFromTabSwitch || curTag?.startsWith(HomeContent.FOCUS_TAG_NAV_PREFIX) == true
+        returningFromTabSwitch = false
+        val target = if (stayOnRecommendNavTab) {
+            pendingRestoreMemory = null
+            null
+        } else {
+            HomeContent.restoreFocusTag(curTag, lastContentFocusTag ?: saved?.focusTag ?: lastFocusTag)
+        }
         refreshClock()
         renderTable()
         // vc30：tips 依赖全量数据，全量就绪（tipReady）前小技巧行留空，不在这里阻塞主线程
@@ -296,9 +317,29 @@ class MainActivity : TvActivity() {
         wireFocus()
         refreshUpdateBanner()
         root.post {
-            restoreHomeFocusTag(target)
-            currentFocus?.let { ensureFocusedVisible(it) }
+            suppressingFocusSave = true
+            try {
+                if (stayOnRecommendNavTab) {
+                    focusOwnNavTab()
+                } else if (saved != null && target == saved.focusTag) {
+                    restoreHomeFocusTag(target, saved.scrollX, saved.scrollY)
+                    currentFocus?.let { ensureFocusedVisible(it) }
+                } else {
+                    restoreHomeFocusTag(target)
+                    currentFocus?.let { ensureFocusedVisible(it) }
+                }
+            } finally {
+                suppressingFocusSave = false
+            }
         }
+    }
+
+    override fun onPause() {
+        homeScrollAnimator?.cancel()
+        rowScrollAnimator?.cancel()
+        super.onPause()
+        root.removeCallbacks(focusSaveRunnable)
+        if (loaded && !suppressingFocusSave) persistFocusMemoryNow()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -309,6 +350,7 @@ class MainActivity : TvActivity() {
     private fun loadData() {
         // vc30：重置首屏策略状态（数据包重建 / 回退重试时也从头来一遍）
         deferCovers = true
+        rowFocusMemory.clear()
         tableCoverViews.clear()
         sceneRowsHost = null
         sceneRowPalette = null
@@ -349,15 +391,33 @@ class MainActivity : TvActivity() {
                     if (tipReady) renderTipRow()
                     wireFocus()
                     StartupTrace.mark("home_content_built")
-                    // 默认焦点 = Hero 主操作「看做法」（不在顶栏）；仅当启动 Intent 带 focus_nav_tab=true 时才把焦点放到顶栏「推荐」
+                    // 默认焦点 = Hero 主操作「看做法」（不在顶栏）；若已有焦点记忆则恢复（含延迟场景行）
+                    val savedMemory = app.userStore.focusMemory(FocusScreens.RECOMMEND)
                     heroDetailBtn.post {
-                        if (focusNavTabOnLaunch) {
-                            focusOwnNavTab()
-                        } else {
-                            if (!heroDetailBtn.isFocused) heroDetailBtn.requestFocus()
-                            updateHint(HomeContent.DEFAULT_FOCUS_TAG)
+                        suppressingFocusSave = true
+                        try {
+                            if (focusNavTabOnLaunch) {
+                                focusNavTabOnLaunch = false
+                                pendingRestoreMemory = null
+                                focusOwnNavTab()
+                            } else if (savedMemory != null) {
+                                val restored = restoreHomeFocusTag(
+                                    savedMemory.focusTag,
+                                    savedMemory.scrollX,
+                                    savedMemory.scrollY,
+                                )
+                                if (!restored && savedMemory.focusTag != null) {
+                                    pendingRestoreMemory = savedMemory
+                                    if (!heroDetailBtn.isFocused) heroDetailBtn.requestFocus()
+                                }
+                                currentFocus?.let { ensureFocusedVisible(it) }
+                            } else {
+                                if (!heroDetailBtn.isFocused) heroDetailBtn.requestFocus()
+                                currentFocus?.let { ensureFocusedVisible(it) }
+                            }
+                        } finally {
+                            suppressingFocusSave = false
                         }
-                        currentFocus?.let { ensureFocusedVisible(it) }
                     }
                     // 后台检查菜单数据包更新：不阻塞首页显示与操作，失败静默，24h 节流
                     launchUpdateCheck()
@@ -438,11 +498,13 @@ class MainActivity : TvActivity() {
         if (isFinishing || isDestroyed) return
         if (!appendNextSceneRow()) {
             wireFocus()
+            tryFulfillPendingRestore()
             logPerf("home_deferred_rows_done")
             startFullCatalogIfNeeded()
             return
         }
         wireFocus()
+        tryFulfillPendingRestore()
         homeScroll.postOnAnimation { buildDeferredSceneRows() }
     }
 
@@ -467,6 +529,7 @@ class MainActivity : TvActivity() {
             tipReady = true
             renderTipRow()
             wireFocus()
+            tryFulfillPendingRestore()
         }
     }
 
@@ -646,15 +709,6 @@ class MainActivity : TvActivity() {
                 bottomMargin = dp(TvActivity.CONTENT_BOTTOM_MARGIN_DP)
             },
         )
-
-        // 底部提示条：左缘与内容安全边距对齐（40 设计 dp）
-        val hintBar = addHintBar(
-            root,
-            HomeContent.hintHints(lastFocusTag),
-            rightText = "",
-        )
-        hintBar.setContentInset(HomeContent.CONTENT_SIDE_PAD_DP, HomeContent.CONTENT_SIDE_PAD_DP)
-        hintBarView = hintBar
 
         // 顶栏（实底 + elevation）再次置顶：滚动内容（52 设计 dp 以下才可绘制）永远压在顶栏实底之下
         topNav?.bringToFront()
@@ -1141,7 +1195,6 @@ class MainActivity : TvActivity() {
                     renderTable()
                     wireFocus()
                     tableActionView?.requestFocus()
-                    updateHint(HomeContent.FOCUS_TAG_TABLE_ACTION)
                 }
             }
         }
@@ -1773,7 +1826,7 @@ class MainActivity : TvActivity() {
      *   小技巧行再 ↓ 原地停住；↑ 回上方最近列的内容卡；无合法目标原地停住（消费事件，不交给系统乱跳）。
      */
     private fun moveFocus(from: View, dir: Int) {
-        val target: View? = when {
+        val rawTarget: View? = when {
             // vc19 复检：一桌菜动作（换一桌 / 清空）↑ → Hero「换一道」（落上去即触发 scrollHeroToTop 回顶）
             dir == DIR_UP && from === tableActionView ->
                 heroShuffleBtn.takeIf { it.isFocusable } ?: geometricNeighbor(from, dir)
@@ -1796,12 +1849,44 @@ class MainActivity : TvActivity() {
             }
             else -> geometricNeighbor(from, dir)
         }
+        val target = resolveRowFocusMemoryTarget(from, dir, rawTarget)
         if (target != null && target !== from) {
             // P1-2：目标若是内容行第 6–10 张懒绑卡，先补绑封面（含左右邻居预取）再请求焦点
             bindDishCardNeighborhood(target)
+            recordRowFocus(target)
             target.requestFocus()
             ensureFocusedVisible(target)
         }
+    }
+
+    private fun recordRowFocus(v: View) {
+        stopTag[v]?.let { rowFocusMemory.record(it) }
+    }
+
+    private fun isValidFocusStopTag(tag: String): Boolean {
+        val v = tagView[tag] ?: return false
+        return v.isAttachedToWindow && v.isShown && v.isFocusable
+    }
+
+    private fun lastDishRowKey(): String? =
+        dishStops.lastOrNull()?.second?.let { HomeContent.rowKeyForTag(it) }
+
+    /**
+     * 上下跨行（或从「今日小技巧」↑ 返回最后一行）时优先回到目标行上次记住的卡片；
+     * 左右行内移动直接沿用 [rawTarget]，目标行无记忆或记住的卡片已不可用时退回 [rawTarget]。
+     */
+    private fun resolveRowFocusMemoryTarget(from: View, dir: Int, rawTarget: View?): View? {
+        if (dir != DIR_UP && dir != DIR_DOWN) return rawTarget
+        val rawTag = rawTarget?.let { stopTag[it] }
+        val fromRowKey = stopTag[from]?.let { HomeContent.rowKeyForTag(it) }
+        val targetRowKey = when {
+            from === tipRowView && dir == DIR_UP ->
+                HomeContent.rowKeyForTag(rawTag) ?: lastDishRowKey()
+            else -> HomeContent.rowKeyForTag(rawTag)
+        } ?: return rawTarget
+        if (targetRowKey == fromRowKey) return rawTarget
+        val resolvedTag = rowFocusMemory.resolveVerticalTarget(targetRowKey, rawTag, ::isValidFocusStopTag)
+        return resolvedTag?.let { tagView[it] } ?: rawTarget
     }
 
     /** 以 [anchor]（一桌菜动作 / Hero 按钮）的中心 x 为基准，取水平最近的桌菜卡片（无卡片返回 null → 退回几何邻接）。 */
@@ -1840,6 +1925,20 @@ class MainActivity : TvActivity() {
         if (dir == DIR_UP && (from === heroDetailBtn || from === heroShuffleBtn)) {
             return bannerFirstButton() ?: topNav?.tabView(TopNavTab.RECOMMEND)
         }
+        if (bannerButtons.contains(from)) {
+            return when (dir) {
+                DIR_UP -> topNav?.tabView(TopNavTab.RECOMMEND) ?: navViews.firstOrNull()
+                DIR_DOWN -> heroDetailBtn.takeIf { it.isFocusable }
+                    ?: nearestTableCard(from)
+                    ?: tableActionView?.takeIf { it.isFocusable }
+                    ?: tipRowView?.takeIf { it.isFocusable }
+                DIR_LEFT -> bannerButtons.indexOf(from).let { idx -> if (idx > 0) bannerButtons[idx - 1] else null }
+                DIR_RIGHT -> bannerButtons.indexOf(from).let { idx ->
+                    if (idx >= 0 && idx + 1 < bannerButtons.size) bannerButtons[idx + 1] else null
+                }
+                else -> null
+            }
+        }
         val screenWidth = resources.displayMetrics.widthPixels.toFloat()
         val candidates = ArrayList<View>()
         val rects = ArrayList<HomeContent.FocusRect>()
@@ -1876,6 +1975,10 @@ class MainActivity : TvActivity() {
             return if (tipRect.top >= fromRect.bottom - 1f) tip else null
         }
         if (dir != DIR_UP || from !== tip) return null
+        val rememberedTag = rowFocusMemory.resolveVerticalTarget(lastDishRowKey(), null, ::isValidFocusStopTag)
+        if (rememberedTag != null) {
+            tagView[rememberedTag]?.let { return it }
+        }
         val screenWidth = resources.displayMetrics.widthPixels.toFloat()
         var best: View? = null
         var bestScore = Float.MAX_VALUE
@@ -1894,6 +1997,8 @@ class MainActivity : TvActivity() {
 
     /** vc26：合并后的滚动校正是否已有待执行任务（快速连按 ↓ 时把多次 ensure 请求合为每帧至多一次）。 */
     private var pendingEnsure = false
+    private var homeScrollAnimator: ObjectAnimator? = null
+    private var rowScrollAnimator: ObjectAnimator? = null
 
     /**
      * §9 / vc17 复检：任何时刻聚焦的控件必须**完整露出**——3px 焦点环 + 外发光（vc21b 取消放大，无 scale 外扩），
@@ -1921,45 +2026,66 @@ class MainActivity : TvActivity() {
         }
     }
 
-    /** 真正执行一次滚动校正（纵向 `homeScroll.scrollBy` + 行内 `HorizontalScrollView.scrollBy`）。 */
+    /** 真正执行一次居中滚动校正（vc64：受控平滑缓动 + 快速连按即时取消重定位，消除单帧硬跳与视觉拖影）。 */
     private fun applyEnsureFocusedVisible(v: View) {
         if (!isInHomeScroll(v)) return
         val scrollRect = rectInWindow(homeScroll) ?: return
         val vr = focusedVisualRect(v) ?: return
-        val margin = dp(HomeContent.FOCUS_VISIBLE_MARGIN_DP).toFloat()
-        // 顶栏下缘 / 提示条上缘取实际视图矩形（与 TopNavBar / TvActivity 常量一致：52 / 512 设计 dp）
-        val topBarBottom = topNav?.let { rectInWindow(it)?.bottom } ?: scrollRect.top
-        val hintTop = hintBarView?.let { rectInWindow(it)?.top } ?: scrollRect.bottom
-        val (safeTop, safeBottom) = HomeContent.focusSafeBandDp(
-            scrollTop = scrollRect.top,
-            scrollBottom = scrollRect.bottom,
-            topBarBottom = topBarBottom,
-            hintBarTop = hintTop,
-            margin = margin,
-        )
-        val dy = when {
-            vr.top < safeTop -> vr.top - safeTop
-            vr.bottom > safeBottom -> vr.bottom - safeBottom
-            else -> 0f
+        val isTopHeroOrBanner = v === heroDetailBtn || v === heroShuffleBtn || bannerButtons.contains(v)
+        val targetY = if (isTopHeroOrBanner) {
+            0
+        } else {
+            val contentH = homeScroll.getChildAt(0)?.height?.toFloat() ?: 0f
+            val viewportH = (homeScroll.height - homeScroll.paddingTop - homeScroll.paddingBottom).toFloat()
+            val itemContentTop = (vr.top - scrollRect.top - homeScroll.paddingTop) + homeScroll.scrollY
+            HomeContent.centeredScrollOffset(
+                itemStart = itemContentTop,
+                itemSize = vr.height,
+                viewportSize = viewportH,
+                contentSize = contentH,
+            )
         }
-        if (dy != 0f) homeScroll.scrollBy(0, dy.toInt())
-        // 横向：行内菜品卡在 HorizontalScrollView 里，补一次左右滚动（用 focusedVisualRect；vc21b 无放大外扩）
-        var parent: Any? = v.parent
-        var depth = 0
-        while (parent is View && parent !== homeScroll && depth < 8) {
-            if (parent is HorizontalScrollView) {
-                val hr = focusedVisualRect(v) ?: break
-                val hs = rectInWindow(parent) ?: break
-                val dx = when {
-                    hr.left < hs.left + margin -> hr.left - (hs.left + margin)
-                    hr.right > hs.right - margin -> hr.right - (hs.right - margin)
-                    else -> 0f
-                }
-                if (dx != 0f) parent.scrollBy(dx.toInt(), 0)
-                break
-            }
-            parent = parent.parent
-            depth++
+        smoothScrollHomeY(targetY)
+        // 横向：行内菜品卡在可滚动 HorizontalScrollView 里时平滑居中滚动；不可滚动行（maxScrollX == 0）保持 0 不动
+        val hsv = findAncestorHorizontalScrollView(v) ?: return
+        val hs = rectInWindow(hsv) ?: return
+        val hsvChild = hsv.getChildAt(0) ?: return
+        val viewportW = (hsv.width - hsv.paddingLeft - hsv.paddingRight).toFloat()
+        val itemContentLeft = (vr.left - hs.left - hsv.paddingLeft) + hsv.scrollX
+        val targetX = HomeContent.centeredScrollOffset(
+            itemStart = itemContentLeft,
+            itemSize = vr.width,
+            viewportSize = viewportW,
+            contentSize = hsvChild.width.toFloat(),
+        )
+        smoothScrollRowX(hsv, targetX)
+    }
+
+    private fun smoothScrollHomeY(targetY: Int) {
+        homeScrollAnimator?.cancel()
+        val currentY = homeScroll.scrollY
+        if (kotlin.math.abs(targetY - currentY) <= 4) {
+            if (targetY != currentY) homeScroll.scrollTo(homeScroll.scrollX, targetY)
+            return
+        }
+        homeScrollAnimator = ObjectAnimator.ofInt(homeScroll, "scrollY", currentY, targetY).apply {
+            duration = HOME_SCROLL_ANIM_MS
+            interpolator = DecelerateInterpolator(1.6f)
+            start()
+        }
+    }
+
+    private fun smoothScrollRowX(hsv: HorizontalScrollView, targetX: Int) {
+        rowScrollAnimator?.cancel()
+        val currentX = hsv.scrollX
+        if (kotlin.math.abs(targetX - currentX) <= 4) {
+            if (targetX != currentX) hsv.scrollTo(targetX, hsv.scrollY)
+            return
+        }
+        rowScrollAnimator = ObjectAnimator.ofInt(hsv, "scrollX", currentX, targetX).apply {
+            duration = ROW_SCROLL_ANIM_MS
+            interpolator = DecelerateInterpolator(1.6f)
+            start()
         }
     }
 
@@ -1984,49 +2110,89 @@ class MainActivity : TvActivity() {
                 if (index == 0) HomeContent.FOCUS_TAG_BANNER_UPDATE else HomeContent.FOCUS_TAG_BANNER_LATER,
             )
         }
-        updateHint(lastFocusTag)
-    }
-
-    /** 提示条跟随当前焦点：默认「OK 看做法」，换一道「OK 换一道」，一桌菜「OK 打开菜谱」，场景卡「OK 打开菜谱」，小技巧「OK 查看技巧」等。 */
-    private fun updateHint(tag: String?) {
-        val bar = hintBarView ?: return
-        bar.setHints(HomeContent.hintHints(tag, tableActionLabel), "")
     }
 
     /**
-     * §9 顶栏配套：把焦点放到顶栏当前 tab「推荐」（聚焦当前 tab 不会触发停留切换），并同步提示条。
+     * §9 顶栏配套：把焦点放到顶栏当前 tab「推荐」（聚焦当前 tab 不会触发停留切换）。
      * 只在 Intent 带 `focus_nav_tab=true` 时调用；冷启动默认焦点仍是「看做法」。
      */
     private fun focusOwnNavTab() {
         topNav?.focusTab(TopNavTab.RECOMMEND)
-        updateHint(HomeContent.navTag(TopNavTab.RECOMMEND.key))
     }
 
-    /** 回到主内容默认焦点：Hero 主操作「看做法」（空数据包时退到顶栏「推荐」），并同步提示条。 */
+    /** 回到主内容默认焦点：Hero 主操作「看做法」（空数据包时退到顶栏「推荐」）。 */
     private fun focusHomeDefault() {
         if (!::heroDetailBtn.isInitialized || !heroDetailBtn.isFocusable) {
             topNav?.tabView(TopNavTab.RECOMMEND)?.requestFocus()
-            updateHint(HomeContent.navTag(TopNavTab.RECOMMEND.key))
             return
         }
         heroDetailBtn.requestFocus()
-        updateHint(HomeContent.DEFAULT_FOCUS_TAG)
     }
 
-    /** 按 tag 恢复首页焦点（内容区按 tag 查；顶栏 / 找不到 → 默认「看做法」）。 */
-    private fun restoreHomeFocusTag(tag: String?) {
+    /** 按 tag 恢复首页焦点（内容区按 tag 查；顶栏 / 找不到 → 默认「看做法」），返回是否命中并聚焦目标。 */
+    private fun restoreHomeFocusTag(tag: String?, scrollX: Int? = null, scrollY: Int? = null): Boolean {
         if (tag == null || tag.startsWith(HomeContent.FOCUS_TAG_NAV_PREFIX)) {
             focusHomeDefault()
-            return
+            return false
         }
         val restored = tagView[tag]
         if (restored != null && restored.isAttachedToWindow && restored.isShown && restored.isFocusable) {
+            scrollY?.let { homeScroll.scrollTo(0, it) }
+            scrollX?.let { sx -> findAncestorHorizontalScrollView(restored)?.scrollTo(sx, 0) }
+            bindDishCardNeighborhood(restored)
             if (restored.requestFocus()) {
-                updateHint(tag)
-                return
+                return true
             }
         }
         focusHomeDefault()
+        return false
+    }
+
+    private fun findAncestorHorizontalScrollView(v: View): HorizontalScrollView? {
+        var parent: Any? = v.parent
+        var depth = 0
+        while (parent is View && parent !== homeScroll && depth < 8) {
+            if (parent is HorizontalScrollView) return parent
+            parent = parent.parent
+            depth++
+        }
+        return null
+    }
+
+    private fun scheduleSaveFocusMemory() {
+        root.removeCallbacks(focusSaveRunnable)
+        root.postDelayed(focusSaveRunnable, 150L)
+    }
+
+    private fun persistFocusMemoryNow() {
+        val tag = lastContentFocusTag ?: return
+        val view = tagView[tag] ?: return
+        app.userStore.saveFocusMemory(
+            FocusScreens.RECOMMEND,
+            FocusMemory(
+                focusTag = tag,
+                recipeUid = dishCardRecipe[view]?.uid,
+                scrollY = homeScroll.scrollY,
+                scrollX = findAncestorHorizontalScrollView(view)?.scrollX ?: 0,
+            ),
+        )
+    }
+
+    private fun tryFulfillPendingRestore() {
+        val pending = pendingRestoreMemory ?: return
+        val tag = pending.focusTag ?: run { pendingRestoreMemory = null; return }
+        val target = tagView[tag] ?: return
+        if (!target.isAttachedToWindow || !target.isShown || !target.isFocusable) return
+        pendingRestoreMemory = null
+        suppressingFocusSave = true
+        try {
+            pending.scrollY?.let { homeScroll.scrollTo(0, it) }
+            pending.scrollX?.let { sx -> findAncestorHorizontalScrollView(target)?.scrollTo(sx, 0) }
+            bindDishCardNeighborhood(target)
+            if (target.requestFocus()) ensureFocusedVisible(target)
+        } finally {
+            suppressingFocusSave = false
+        }
     }
 
     // ---------------------------------------------------------------- 数据包更新提示（非模态）
@@ -2046,6 +2212,7 @@ class MainActivity : TvActivity() {
     private fun refreshUpdateBanner() {
         if (!::bannerHost.isInitialized) return
         val host = bannerHost
+        val hadBannerFocus = bannerButtons.any { it.hasFocus() || it.isFocused }
         val pending = app.updateCoordinator.pendingUpdate
         val active = app.activePack
         if (pending == null ||
@@ -2056,6 +2223,7 @@ class MainActivity : TvActivity() {
             host.visibility = View.GONE
             bannerButtons = emptyList()
             wireFocus()
+            if (hadBannerFocus) focusHomeDefault()
             return
         }
         host.visibility = View.VISIBLE
@@ -2094,15 +2262,19 @@ class MainActivity : TvActivity() {
         if (!bannerUpdating) {
             val updateBtn = Widgets.primaryPill(this, if (bannerError != null) "重试" else "更新", 12.5f).apply {
                 id = View.generateViewId()
+                setDesignPadding(13f, 0f, 13f, 0f)
             }
-            val laterBtn = Widgets.ghostPill(this, "稍后", 12.5f).apply { id = View.generateViewId() }
+            val laterBtn = Widgets.ghostPill(this, "稍后", 12.5f).apply {
+                id = View.generateViewId()
+                setDesignPadding(13f, 0f, 13f, 0f)
+            }
             row.addView(
                 updateBtn,
-                linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, height = dp(23f), left = 10f),
+                linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, height = dp(26f), left = 10f),
             )
             row.addView(
                 laterBtn,
-                linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, height = dp(23f), left = 6f),
+                linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, height = dp(26f), left = 6f),
             )
             updateBtn.setOnClickListener { startUpdate(pending) }
             laterBtn.setOnClickListener {
@@ -2117,6 +2289,14 @@ class MainActivity : TvActivity() {
         }
         host.addView(row, linearParams(top = 5f))
         wireFocus()
+        if (hadBannerFocus) {
+            val nextTarget = bannerButtons.firstOrNull()
+            if (nextTarget != null && nextTarget.isFocusable) {
+                nextTarget.requestFocus()
+            } else {
+                focusHomeDefault()
+            }
+        }
     }
 
     private fun startUpdate(manifest: RemotePackManifest) {
@@ -2151,6 +2331,8 @@ class MainActivity : TvActivity() {
          * （传给 [TopNavBar.attach] 的 `autoFocusCurrentTab`；冷启动无 extra → false，默认焦点仍「看做法」）。
          */
         const val EXTRA_FOCUS_NAV_TAB = "focus_nav_tab"
+        private const val HOME_SCROLL_ANIM_MS = 180L
+        private const val ROW_SCROLL_ANIM_MS = 150L
 
         private const val KEY_HERO_ID = "hero_recipe_id"
 

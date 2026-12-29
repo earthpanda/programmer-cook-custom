@@ -216,7 +216,13 @@ class TopNavBar @JvmOverloads constructor(
             LinearLayout.LayoutParams(UiScale.dp(GEAR_BOX_DP), UiScale.dp(GEAR_BOX_DP)),
         )
 
+        wireHorizontalNavigation()
         setCurrentTab(currentTab)
+    }
+
+    /** 顶栏 5 个 tab + 右侧设置齿轮组成单行水平焦点链，首尾（推荐 ← 与 齿轮/搜索 →）钳位到自身。 */
+    fun wireHorizontalNavigation() {
+        HorizontalFocusGuard.wireHorizontalRow(tabViews.values.toList() + settingsButton)
     }
 
     /**

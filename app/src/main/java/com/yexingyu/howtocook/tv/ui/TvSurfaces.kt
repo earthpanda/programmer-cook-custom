@@ -267,10 +267,11 @@ object TvSurfaces {
 }
 
 /**
- * 纸卡 / 相框柔和暖棕阴影（颜色取 `paper_shadow` / `shadow_frame` token）：
- * 由外向内叠 [layers] 层圆角矩形，每层自卡片边界**向外扩** `spreadPx * f` 并整体下移 [dyPx]，
- * 外层 alpha 更低（base/layers → base），视觉是轻软投影，无硬黑边；draw 内零对象分配。
+ * 纸卡 / 相框阴影占位 Drawable（保留 `cardShadow` / `frameShadow` 接口与 `UiComplianceTest` 常量）：
+ * View 背景会被系统裁剪在矩形 bounds 内，在其下层向外扩绘圆角阴影只会在圆角外四角留下 4 块三角棕影；
+ * 因此此处不向圆角外绘制，避免四角三角阴影伪影。
  */
+@Suppress("unused")
 private class PaperShadowDrawable(
     private val radiusPx: Float,
     private val spreadPx: Float,
@@ -286,23 +287,7 @@ private class PaperShadowDrawable(
         this.color = color
     }
 
-    override fun draw(canvas: Canvas) {
-        val b = bounds
-        if (b.isEmpty || spreadPx <= 0f || layers <= 0) return
-        val l = b.left.toFloat()
-        val t = b.top.toFloat()
-        val r = b.right.toFloat()
-        val bt = b.bottom.toFloat()
-        // 由外（最大、最淡）向内（最小、最实）绘制
-        for (k in layers - 1 downTo 0) {
-            val f = (k + 1) / layers.toFloat()
-            val out = spreadPx * f
-            val alphaScale = 1f - k / layers.toFloat()
-            paint.alpha = (baseAlpha * alphaScale + 0.5f).toInt().coerceIn(0, 255)
-            val rr = radiusPx + out
-            canvas.drawRoundRect(l - out, t - out + dyPx, r + out, bt + out + dyPx, rr, rr, paint)
-        }
-    }
+    override fun draw(canvas: Canvas) = Unit
 
     override fun setAlpha(alpha: Int) {
         paint.alpha = alpha.coerceIn(0, 255)

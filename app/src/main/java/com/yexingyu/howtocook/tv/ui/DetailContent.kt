@@ -40,7 +40,7 @@ enum class CategoryScene(val key: String) {
  * 详情页当前焦点所在区域（0.5.0-dev §11.5 / §11.6；vc20d 去掉底部「小技巧」行）：
  * 底部提示条随焦点切换文案；向下焦点链为 动作行 → 操作步骤栏（stepsAnchor 锚点）。
  */
-enum class DetailFocusArea { BACK, TONIGHT, FAVORITE, INGREDIENTS, STEPS }
+enum class DetailFocusArea { TONIGHT, FAVORITE, INGREDIENTS, STEPS }
 
 /**
  * 详情页（0.5.0 精简 · 原料 + 操作步骤）的纯文案 / 清洗助手（无 Android 依赖，JVM 单测可直接跑）：
@@ -51,14 +51,13 @@ enum class DetailFocusArea { BACK, TONIGHT, FAVORITE, INGREDIENTS, STEPS }
  *   `estimatedMinutes`，不编造分项时间；
  * - 原料标题旁的份量提示 [servingHint]、用量行 [amountEntries] 与「合并两层」后的左卡原料行 [mergedIngredientRows]、
  *   两列对齐拆分 [ingredientColumns]；
- * - 右卡标题 `操作步骤 · 共 N 步`（[stepTitle]）+ `附注 M 条`（[stepNoteTag]）、当前步骤游标 [activeStepIndex]、
+ * - 右卡标题 `操作步骤 · 共 N 步`（[stepTitle]）+ `附注 M 条`（[stepNoteTag]）、
  *   工具行 [toolLine]；
  * - 按钮文案（今晚菜单切换 / 收藏切换）；
  * - 向下焦点链 [downFocusChain] 与随焦点变化的底部提示条 [hintsFor]（0.5.0-dev §11.5 / §11.6）。
  */
 object DetailContent {
 
-    const val BACK_LABEL = "‹ 返回"
     const val TONIGHT_ADD = "加入今晚菜单"
     const val TONIGHT_ADDED = "✓ 已在今晚菜单"
     const val FAVORITE_ADD = "收藏"
@@ -355,28 +354,6 @@ object DetailContent {
         """^(?:\d|[零一二两三四五六七八九十半几]+|[¼½¾⅛⅜⅝⅞]|适量|少许|足量|少量|若干|一些|约)""",
     )
 
-    /**
-     * 当前步骤游标（0.5.0 收敛 P0-3）：按各步骤行在内容坐标里的顶边 [rowTops] 与阅读区滚动量 [scrollY]，
-     * 取「最靠顶（顶边 ≤ scrollY 的最后一个）」步骤；还没滚过第一步时取第 0 步；空列表 → -1；
-     * 所有顶边相同（布局尚未完成）→ 0（不误亮最后一步）。
-     */
-    fun activeStepIndex(rowTops: List<Int>, scrollY: Int): Int {
-        if (rowTops.isEmpty()) return -1
-        if (rowTops.distinct().size == 1) return 0
-        var active = 0
-        for (i in rowTops.indices) {
-            if (rowTops[i] <= scrollY) active = i else break
-        }
-        return active
-    }
-
-    /**
-     * vc32 G-01：当前步高亮索引——**只有步骤栏获焦**（stepsAnchor / 步骤浏览中才启用）；
-     * 未聚焦时恒为 -1（首屏默认焦点在「加入今晚菜单」时不再罩住步骤 1）。
-     */
-    fun highlightedStepIndex(rowTops: List<Int>, scrollY: Int, stepsFocused: Boolean): Int =
-        if (!stepsFocused) -1 else activeStepIndex(rowTops, scrollY)
-
     /** Hero 简介（压成单段，交给 TextView 限 2 行省略）。 */
     fun summary(recipe: Recipe): String = collapse(StepHighlighter.stripMarkdown(stripCodeMarks(recipe.summary)))
 
@@ -392,45 +369,6 @@ object DetailContent {
      */
     fun downFocusChain(): List<DetailFocusArea> =
         listOf(DetailFocusArea.TONIGHT, DetailFocusArea.STEPS)
-
-    /**
-     * 底部提示条随当前焦点变化的 `(键, 说明)` 列表（纯函数，便于单测）：
-     * - 默认焦点在「加入今晚菜单」时只写 OK 的真实动作（`OK 加入今晚菜单` / 已加入时 `OK 移出今晚菜单`），
-     *   不写「加入今晚菜单 · 收藏」这类会误导的合并文案；
-     * - 「收藏」/ 两栏阅读区 / 返回各有对应动作（`OK 收藏`、`方向键 滚动步骤` 等；vc25 起旧来源入口已删）。
-     */
-    fun hintsFor(
-        area: DetailFocusArea,
-        inTonightMenu: Boolean = false,
-        favorite: Boolean = false,
-    ): List<Pair<String, String>> = when (area) {
-        DetailFocusArea.BACK -> listOf(
-            "OK" to "返回",
-            "▼" to "加入今晚菜单",
-        )
-        DetailFocusArea.TONIGHT -> listOf(
-            "OK" to if (inTonightMenu) "移出今晚菜单" else "加入今晚菜单",
-            "◀▶" to "切换按钮",
-            "▼" to "阅读步骤",
-            "BACK" to "返回",
-        )
-        DetailFocusArea.FAVORITE -> listOf(
-            "OK" to if (favorite) "取消收藏" else "收藏",
-            "◀▶" to "切换按钮",
-            "▼" to "阅读步骤",
-            "BACK" to "返回",
-        )
-        DetailFocusArea.INGREDIENTS -> listOf(
-            "方向键" to "滚动原料",
-            "▶" to "阅读步骤",
-            "BACK" to "返回",
-        )
-        DetailFocusArea.STEPS -> listOf(
-            "方向键" to "滚动步骤",
-            "◀" to "看原料",
-            "BACK" to "返回",
-        )
-    }
 
     /**
      * 原料标题旁的份量 / 人数提示（0.5.0：份量写在原料标题旁，不再单独做「计算」大段）：

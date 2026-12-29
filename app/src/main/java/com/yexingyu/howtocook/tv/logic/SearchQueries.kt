@@ -32,6 +32,10 @@ object SearchQueries {
     fun search(repo: RecipeRepository, rawQuery: String, limit: Int = DEFAULT_LIMIT): List<SearchHit> {
         val tokens = rawQuery.trim().split(Regex("\\s+")).map { it.trim() }.filter { it.isNotEmpty() }
         if (tokens.isEmpty()) return emptyList()
+        // vc61（SEARCH-FAST-BACK S1）：单 token 纯首字母（a–z、1–4 位）走仓库的**首字母预计算索引**快路径
+        // （`repo.search` 内部识别：候选倒排 + 预小写字段 + 结果备忘）；不是纯首字母 / 索引未就绪 → 旧全量扫描。
+        // 公开签名与返回（List<SearchHit> 的顺序 / 分数 / matchedOn）不变。
+        if (tokens.size == 1) return repo.search(tokens[0], limit)
         var hits = repo.search(tokens[0], limit)
         for (token in tokens.drop(1)) {
             val nextIds = repo.search(token, limit).map { it.recipe.id }.toSet()
@@ -371,12 +375,15 @@ enum class SearchFocusZone {
     OTHER,
 }
 
-/** 搜索页按 BACK 时的动作（vc28 逐级：浮层 → 收浮层；内容/输入条 → 顶栏搜索 tab；顶栏/其它 → 退出搜索页）。 */
+/** 搜索页按 BACK 时的动作（vc61 S2：浮层/输入条有词 → 删末字并保焦；浮层无词 → 收浮层；内容/输入条无词 → 顶栏搜索 tab；顶栏/其它 → 退出搜索页）。 */
 enum class SearchBackAction {
-    /** 输入浮层开 → 收起浮层（保留输入串与结果，焦点回细输入条）。 */
+    /** 浮层或细输入条已有查询词 → 删除查询串最后一个字符（保持当前浮层/输入条焦点）。 */
+    BACKSPACE_QUERY,
+
+    /** 输入浮层开且无查询词 → 收起浮层（焦点回细输入条）。 */
     CLOSE_OVERLAY,
 
-    /** 内容区 / 细输入条 → 焦点回顶栏「搜索」tab。 */
+    /** 内容区 / 细输入条（无查询词）→ 焦点回顶栏「搜索」tab。 */
     FOCUS_NAV,
 
     /** 顶栏 / 其它 → 退出搜索页（返回上一级）。 */
@@ -385,10 +392,12 @@ enum class SearchBackAction {
 
 /** 搜索页 BACK 语义（纯函数，可单测）。 */
 object SearchBackPolicy {
-    fun onBack(zone: SearchFocusZone): SearchBackAction = when (zone) {
-        SearchFocusZone.OVERLAY -> SearchBackAction.CLOSE_OVERLAY
-        SearchFocusZone.INPUT, SearchFocusZone.CONTENT -> SearchBackAction.FOCUS_NAV
-        SearchFocusZone.NAV, SearchFocusZone.OTHER -> SearchBackAction.EXIT_SEARCH
+    fun onBack(zone: SearchFocusZone, hasQuery: Boolean = false): SearchBackAction = when {
+        hasQuery && (zone == SearchFocusZone.OVERLAY || zone == SearchFocusZone.INPUT) ->
+            SearchBackAction.BACKSPACE_QUERY
+        zone == SearchFocusZone.OVERLAY -> SearchBackAction.CLOSE_OVERLAY
+        zone == SearchFocusZone.INPUT || zone == SearchFocusZone.CONTENT -> SearchBackAction.FOCUS_NAV
+        else -> SearchBackAction.EXIT_SEARCH
     }
 
     /**
@@ -464,88 +473,4 @@ enum class SearchInitialFocus {
 
     /** 兜底：键盘首键 Q（仅在顶栏与输入框都拿不到焦点时）。 */
     KEYBOARD,
-}
-
-/**
- * 搜索页默认焦点与底部提示条策略（纯函数，可单测，vc28 方向 4+2 / A 风格）：
- * - 默认焦点（vc22 保留）：进入搜索一律先落顶栏当前「搜索」tab；↓ → 细输入条 → ↓ → 内容首项；
- * - 提示条随焦点状态切换（落地 / 浮层 / 精确 / 无结果）：
- *   顶栏 `方向键 停留切换 · ↓ 进入输入框 · BACK 返回`；输入条 `OK 输入 · ↓ 内容 · BACK 返回`；
- *   落地磁贴/最近 `OK 打开 · 方向键 选择 · BACK 返回`；热词 `OK 搜索 · 方向键 选择 · BACK 返回`；
- *   浮层键盘（有候选）`方向键 移动 · 上排 ↑ 候选 · 底行 ↓ 收起 · OK 输入 · BACK 收起`；
- *   浮层键盘（空输入 / 无结果，无候选行）`方向键 移动 · 底行 ↓ 收起 · OK 输入 · BACK 收起`；
- *   候选 `OK 采用 · ←→ 切换 · ↓ 键盘 · ↑ 输入条 · BACK 收起`；
- *   大图卡 `OK 看做法 · ↓ 其他相关 · ↑ 输入条 · BACK 返回`；行卡 `OK 打开 · ↑ 上一条 · BACK 返回`；
- *   换词建议 `OK 换词 · 方向键 选择 · BACK 返回`；无结果 `无匹配 · ↓ 换词建议 · BACK 返回`。
- */
-object SearchHintPolicy {
-    /** 右侧页名（UI-002 去掉离线字样，右侧留空）。 */
-    const val RIGHT_TEXT = ""
-
-    /** vc22：进入搜索页默认焦点一律先落顶栏当前「搜索」tab（与预填 / 入口无关；↓ 进输入条 → ↓ 内容）。 */
-    fun initialFocus(hasPrefill: Boolean, hasHits: Boolean): SearchInitialFocus = SearchInitialFocus.NAV_TAB
-
-    /**
-     * 由各区域标记归并成唯一焦点落点（优先级：顶栏 > 候选 > 键盘 > 大图卡 > 行卡 > 热词 > 建议 > 磁贴/最近 > 无匹配输入条 > 输入条 > 无）。
-     */
-    fun targetOf(
-        isBack: Boolean = false,
-        isInput: Boolean = false,
-        inKeyboard: Boolean = false,
-        inCandidate: Boolean = false,
-        inHot: Boolean = false,
-        inResult: Boolean = false,
-        inBigCard: Boolean = false,
-        inLanding: Boolean = false,
-        inSuggestion: Boolean = false,
-        inNav: Boolean = false,
-        noResult: Boolean = false,
-    ): SearchFocusTarget = when {
-        isBack -> SearchFocusTarget.BACK
-        inNav -> SearchFocusTarget.NAV
-        inCandidate -> SearchFocusTarget.CANDIDATE
-        inKeyboard -> SearchFocusTarget.KEYBOARD
-        inBigCard -> SearchFocusTarget.BIG_CARD
-        inResult -> SearchFocusTarget.RESULT
-        inHot -> SearchFocusTarget.HOT
-        inSuggestion -> SearchFocusTarget.SUGGESTION
-        inLanding -> SearchFocusTarget.LANDING
-        noResult && isInput -> SearchFocusTarget.NO_RESULT
-        isInput -> SearchFocusTarget.INPUT
-        else -> SearchFocusTarget.NONE
-    }
-
-    /**
-     * 各焦点落点对应的键帽 + 说明对（HintBarView 的入参形态）。
-     * [hasCandidates] 仅影响键盘态（vc32 G-10）：候选行不存在（空输入 / 无结果）时不写「上排 ↑ 候选」，
-     * 固定显示「底行 ↓ 收起」。
-     */
-    fun hints(target: SearchFocusTarget, hasCandidates: Boolean = true): List<Pair<String, String>> = when (target) {
-        SearchFocusTarget.BACK -> listOf("OK" to "返回", "↓" to "进键盘")
-        SearchFocusTarget.NAV -> listOf("方向键" to "停留切换", "↓" to "进入输入框", "BACK" to "返回")
-        SearchFocusTarget.INPUT -> listOf("OK" to "输入", "↓" to "内容", "BACK" to "返回")
-        SearchFocusTarget.KEYBOARD -> if (hasCandidates) {
-            listOf("方向键" to "移动 · 上排 ↑ 候选 · 底行 ↓ 收起", "OK" to "输入", "BACK" to "收起")
-        } else {
-            listOf("方向键" to "移动 · 底行 ↓ 收起", "OK" to "输入", "BACK" to "收起")
-        }
-        SearchFocusTarget.CANDIDATE -> listOf(
-            "OK" to "采用",
-            "←→" to "切换",
-            "↓" to "键盘",
-            "↑" to "输入条",
-            "BACK" to "收起",
-        )
-        SearchFocusTarget.LANDING -> listOf("OK" to "打开", "方向键" to "选择", "BACK" to "返回")
-        SearchFocusTarget.HOT -> listOf("OK" to "搜索", "方向键" to "选择", "BACK" to "返回")
-        SearchFocusTarget.BIG_CARD -> listOf("OK" to "看做法", "↓" to "其他相关", "↑" to "输入条", "BACK" to "返回")
-        SearchFocusTarget.RESULT -> listOf("OK" to "打开", "↑" to "上一条", "BACK" to "返回")
-        SearchFocusTarget.SUGGESTION -> listOf("OK" to "换词", "方向键" to "选择", "BACK" to "返回")
-        SearchFocusTarget.NO_RESULT -> listOf("无匹配" to "换个词试试", "↓" to "换词建议", "BACK" to "返回")
-        SearchFocusTarget.NONE -> listOf("方向键" to "移动", "OK" to "选择", "BACK" to "返回")
-    }
-
-    /** 单行文案（提示条展示顺序：`键 说明 · 键 说明`；供单测直接断言）。 */
-    fun hintLine(target: SearchFocusTarget, hasCandidates: Boolean = true): String =
-        hints(target, hasCandidates).joinToString(" · ") { (key, label) -> "$key $label" }
 }

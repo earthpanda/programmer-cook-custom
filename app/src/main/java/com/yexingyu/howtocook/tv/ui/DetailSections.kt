@@ -3,10 +3,8 @@ package com.yexingyu.howtocook.tv.ui
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.ColorFilter
 import android.graphics.DashPathEffect
 import android.graphics.Paint
-import android.graphics.PixelFormat
 import android.graphics.drawable.Drawable
 import android.text.SpannableStringBuilder
 import android.text.Spanned
@@ -22,27 +20,11 @@ import com.yexingyu.howtocook.tv.R
 import com.yexingyu.howtocook.tv.data.Recipe
 import com.yexingyu.howtocook.tv.logic.StepCopy
 
-/**
- * 操作步骤行的高亮控制器（vc28「宋韵食帖」当前步：浅朱砂底 + 朱砂左条）：
- * 阅读区滚动时由 [com.yexingyu.howtocook.tv.DetailActivity] 按「最靠顶步骤」调用 [setActive]，
- * 高亮 = `cinnabar_soft` 淡底 + 左侧 2 设计 dp 朱砂竖条（[ActiveStepDrawable]）——**不是焦点环**，不抢全屏唯一焦点。
- */
-class StepRowHolder internal constructor(
-    val row: LinearLayout,
-    private val activeBackground: Drawable,
-) {
-    /** true = 当前步骤（浅朱砂底 + 朱砂左条）；false = 普通正文行（无底）。 */
-    fun setActive(active: Boolean) {
-        row.background = if (active) activeBackground else null
-    }
-}
-
-/** 右栏构建结果：滚动内容根 + 固定在 ScrollView 外的栏头 + 步骤行（当前步高亮用）+ 步骤区焦点锚点。 */
+/** 右栏构建结果：滚动内容根 + 固定在 ScrollView 外的栏头 + 步骤区焦点锚点。 */
 data class DetailRightColumn(
     val root: LinearLayout,
     val header: LinearLayout,
     val headerHeightPx: Int,
-    val stepRows: List<StepRowHolder> = emptyList(),
     val stepsAnchor: View? = null,
 )
 
@@ -100,10 +82,6 @@ object DetailSections {
     /** 步骤行内边距（设计 dp）。 */
     const val STEP_ROW_PAD_H_DP = 4f
     const val STEP_ROW_PAD_V_DP = 5f
-
-    /** 当前步骤高亮的左侧朱砂竖条宽度（设计 dp）与淡底圆角（设计 dp）。 */
-    const val STEP_BAR_WIDTH_DP = 2f
-    const val STEP_HIGHLIGHT_RADIUS_DP = 2f
 
     /** 原料两列：名称列 weight=1（左列内自然折行），用量列 wrap_content 右对齐；上限 150 设计 dp 防挤没名称列。 */
     const val INGREDIENT_NAME_WEIGHT = 1f
@@ -315,8 +293,6 @@ object DetailSections {
         val sectionCount = recipe.steps.sections.size.takeIf { it > 0 }
             ?: recipe.steps.flat.map { it.sectionIndex }.distinct().size
         var lastSectionIndex = -1
-        val stepRows = ArrayList<StepRowHolder>(recipe.steps.flat.size)
-        val activeBg = activeStepBackground(context)
         val flat = recipe.steps.flat
         var flatIndex = 0
         recipe.steps.flat.forEach { step ->
@@ -359,7 +335,6 @@ object DetailSections {
             }
             row.addView(body, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             col.addView(row, linearParams())
-            stepRows += StepRowHolder(row, activeBg)
             // 步骤间 1px rule_weak 细线（最后一步后不加）
             if (flatIndex < flat.size - 1) {
                 col.addView(solidRule(context), linearParams(height = TvRadii.hairlinePx()))
@@ -390,7 +365,6 @@ object DetailSections {
             root = col,
             header = header,
             headerHeightPx = rightHeaderHeightPx(),
-            stepRows = stepRows,
             stepsAnchor = stepsAnchor,
         )
     }
@@ -585,18 +559,6 @@ object DetailSections {
         return row
     }
 
-    /**
-     * 当前步骤高亮的底（vc32 G-01）：`cinnabar_wash` 极淡朱砂底（8% 朱砂，alpha 0x14）+ 左侧 2 设计 dp
-     * `cinnabar` 竖条（不是焦点环；不再用 cinnabar_soft 浓砖红，红字/序号叠上去对比度 ≥4:1）。
-     */
-    private fun activeStepBackground(context: Context): Drawable =
-        ActiveStepDrawable(
-            fillColor = context.color(R.color.cinnabar_wash),
-            barColor = context.color(R.color.cinnabar),
-            radiusPx = UiScale.dpf(STEP_HIGHLIGHT_RADIUS_DP),
-            barWidthPx = UiScale.dpf(STEP_BAR_WIDTH_DP),
-        )
-
     /** 横细双线（栏头下）：公共主题 helper [TvSurfaces.doubleRuleH]（rule_strong + rule_soft，1px + 2dp gap + 1px）。 */
     private fun horizontalDoubleRule(context: Context): View = View(context).apply {
         background = TvSurfaces.doubleRuleH(context)
@@ -629,55 +591,4 @@ private class DottedRuleView(context: Context) : View(context) {
         val y = height / 2f
         canvas.drawLine(0f, y, width.toFloat(), y, paint)
     }
-}
-
-/**
- * 当前步骤高亮 drawable：浅朱砂底（`cinnabar_soft`，圆角）整块铺满 + 左侧 2 设计 dp 朱砂竖条（`cinnabar`）。
- * 只做「淡底 + 小竖条」，不描边、不画环（不是焦点环，不抢全屏唯一焦点）。draw 内不分配对象。
- */
-private class ActiveStepDrawable(
-    fillColor: Int,
-    barColor: Int,
-    private val radiusPx: Float,
-    private val barWidthPx: Float,
-) : Drawable() {
-
-    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = fillColor
-    }
-    private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = barColor
-    }
-
-    override fun draw(canvas: Canvas) {
-        val b = bounds
-        if (b.isEmpty) return
-        val l = b.left.toFloat()
-        val t = b.top.toFloat()
-        val r = b.right.toFloat()
-        val bt = b.bottom.toFloat()
-        if (radiusPx > 0f) {
-            canvas.drawRoundRect(l, t, r, bt, radiusPx, radiusPx, fillPaint)
-        } else {
-            canvas.drawRect(l, t, r, bt, fillPaint)
-        }
-        if (barWidthPx > 0f) {
-            canvas.drawRoundRect(l, t, l + barWidthPx, bt, barWidthPx / 2f, barWidthPx / 2f, barPaint)
-        }
-    }
-
-    override fun setAlpha(alpha: Int) {
-        fillPaint.alpha = alpha.coerceIn(0, 255)
-        barPaint.alpha = alpha.coerceIn(0, 255)
-    }
-
-    override fun setColorFilter(colorFilter: ColorFilter?) {
-        fillPaint.colorFilter = colorFilter
-        barPaint.colorFilter = colorFilter
-    }
-
-    @Deprecated("Deprecated in Java")
-    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
 }

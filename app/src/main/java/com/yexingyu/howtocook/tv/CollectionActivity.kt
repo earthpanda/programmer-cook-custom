@@ -1,5 +1,6 @@
 package com.yexingyu.howtocook.tv
 
+import com.yexingyu.howtocook.tv.data.RecipeCatalog
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -8,12 +9,15 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.RecyclerView
+import com.yexingyu.howtocook.tv.data.FocusMemory
+import com.yexingyu.howtocook.tv.data.FocusScreens
 import com.yexingyu.howtocook.tv.data.PlaceholderPaletteMap
 import com.yexingyu.howtocook.tv.data.Recipe
 import com.yexingyu.howtocook.tv.logic.RecipeFilters
@@ -22,9 +26,8 @@ import com.yexingyu.howtocook.tv.ui.CardSubtitle
 import com.yexingyu.howtocook.tv.ui.ContinuousRecipeGrid
 import com.yexingyu.howtocook.tv.ui.Fonts
 import com.yexingyu.howtocook.tv.ui.GridClipLayout
-import com.yexingyu.howtocook.tv.ui.HintBarSpec
-import com.yexingyu.howtocook.tv.ui.HintBarView
 import com.yexingyu.howtocook.tv.ui.HomeContent
+import com.yexingyu.howtocook.tv.ui.HorizontalFocusGuard
 import com.yexingyu.howtocook.tv.ui.TextMetrics
 import com.yexingyu.howtocook.tv.ui.TopNavBar
 import com.yexingyu.howtocook.tv.ui.TopNavTab
@@ -74,7 +77,6 @@ class CollectionActivity : TvActivity() {
     private lateinit var emptySub: TextView
     private lateinit var emptyAction: TextView
     private lateinit var grid: ContinuousRecipeGrid
-    private lateinit var hintBar: HintBarView
 
     /** 全站公共顶栏导航（WA 的 TopNavBar）：收藏页 / 最近页各自的当前 tab。 */
     private var topNav: TopNavBar? = null
@@ -87,14 +89,15 @@ class CollectionActivity : TvActivity() {
     /** 已经提交给网格的条目签名（uid + 副信息）：一致就不再 submit（保留旧内容 / 滚动位置，不闪）。 */
     private var submittedKeys: List<String> = emptyList()
 
-    /** 当前焦点区域（底部提示条文案随它切换，见 [CollectionHints]）。 */
-    private var hintZone: Int = CollectionHints.ZONE_GRID
-
     /** 进程重建后要恢复焦点的卡片 uid。 */
     private var restoreUid: String? = null
 
     /** 当前打开的清空确认弹窗（防止重复按 MENU 叠加弹出）。 */
     private var clearDialog: TvConfirmDialog? = null
+
+    private var focusListener: ViewTreeObserver.OnGlobalFocusChangeListener? = null
+    private var restoringFocus = false
+    private val focusSaveRunnable = Runnable { saveFocusMemoryNow() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -123,8 +126,31 @@ class CollectionActivity : TvActivity() {
         // 焦点丢了，或焦点那张卡已被取消收藏（uid 不在列表里）→ 下一轮恢复焦点（被移除时落到原位置）
         val uidGone = focusedUidBefore != null && grid.items.none { it.uid == focusedUidBefore }
         if (focusWasLost || uidGone) {
-            root.post { restoreFocusOrEmpty(indexBefore) }
+            root.post {
+                if (focusedUidBefore == null && grid.items.isNotEmpty()) {
+                    val saved = store.focusMemory(screenKey)
+                    if (saved != null) {
+                        restoreFocusFromMemory(saved)
+                        return@post
+                    }
+                }
+                restoreFocusOrEmpty(indexBefore)
+            }
         }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        flushFocusMemorySave()
+    }
+
+    override fun onDestroy() {
+        if (::root.isInitialized) {
+            root.removeCallbacks(focusSaveRunnable)
+            focusListener?.let { root.viewTreeObserver.removeOnGlobalFocusChangeListener(it) }
+        }
+        focusListener = null
+        super.onDestroy()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -151,16 +177,21 @@ class CollectionActivity : TvActivity() {
     }
 
     private fun loadData() {
+        // vc60（CATALOG-UX P2）：仓库目录已解析完成（热缓存 / 后台预热命中）→ 同步快路径（不闪加载占位）
+        if (repo.isCatalogLoaded) {
+            onCatalogReady(repo.catalog())
+            return
+        }
         lifecycleScope.launch {
-            val result = withContext(Dispatchers.IO) { runCatching { repo.preload() } }
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val catalog = repo.preload()
+                    store.focusMemory(screenKey)
+                    catalog
+                }
+            }
             result.fold(
-                onSuccess = { catalog ->
-                    palettes = catalog.palettes
-                    loaded = true
-                    buildContent()
-                    refresh(restoreFocus = false)
-                    focusInitial()
-                },
+                onSuccess = { catalog -> onCatalogReady(catalog) },
                 onFailure = { error ->
                     loadingView.text = getString(
                         R.string.main_status_failed,
@@ -171,7 +202,29 @@ class CollectionActivity : TvActivity() {
         }
     }
 
+    /** 目录就绪（同步快路径 / 异步 preload 成功）后的内容构建与焦点恢复。 */
+    private fun onCatalogReady(catalog: RecipeCatalog) {
+        val tReady = com.yexingyu.howtocook.tv.StartupTrace.nowMs()
+        palettes = catalog.palettes
+        loaded = true
+        val tBuild = com.yexingyu.howtocook.tv.StartupTrace.nowMs()
+        buildContent()
+        refresh(restoreFocus = false)
+        val saved = store.focusMemory(screenKey)
+        if (saved != null && grid.items.isNotEmpty()) {
+            restoreFocusFromMemory(saved)
+        } else {
+            focusInitial()
+        }
+        com.yexingyu.howtocook.tv.StartupTrace.markExtra(
+            "collection_ready_done",
+            "screen=$screenKey fast=true build=${tBuild - tReady}ms total=${com.yexingyu.howtocook.tv.StartupTrace.nowMs() - tReady}ms",
+        )
+    }
+
     private val isFavorites: Boolean get() = mode == MODE_FAVORITES
+
+    private val screenKey: String get() = if (isFavorites) FocusScreens.FAVORITES else FocusScreens.RECENT
 
     /** 本页对应的顶栏 tab：收藏页 = 收藏，最近页 = 最近。 */
     private val navTab: TopNavTab get() = if (isFavorites) TopNavTab.FAVORITES else TopNavTab.RECENT
@@ -193,10 +246,16 @@ class CollectionActivity : TvActivity() {
     private fun onNavTabSelected(tab: TopNavTab) {
         when (tab) {
             TopNavTab.RECOMMEND -> goHome(focusNavTab = true)
-            TopNavTab.CATALOG -> TopNavBar.switchTab(this, CatalogActivity.intent(this, null))
+            TopNavTab.CATALOG -> {
+                flushFocusMemorySave()
+                TopNavBar.switchTab(this, CatalogActivity.intent(this, null))
+            }
             TopNavTab.FAVORITES -> if (!isFavorites) switchMode(MODE_FAVORITES)
             TopNavTab.RECENT -> if (isFavorites) switchMode(MODE_RECENT)
-            TopNavTab.SEARCH -> TopNavBar.switchTab(this, SearchActivity.intent(this, query = null))
+            TopNavTab.SEARCH -> {
+                flushFocusMemorySave()
+                TopNavBar.switchTab(this, SearchActivity.intent(this, query = null))
+            }
         }
     }
 
@@ -206,6 +265,7 @@ class CollectionActivity : TvActivity() {
      * 空态「去逛逛」走 [focusNavTab] = false，按首页默认焦点落在主操作「看做法」。
      */
     private fun goHome(focusNavTab: Boolean) {
+        flushFocusMemorySave()
         val target = Intent(this, MainActivity::class.java)
         if (focusNavTab) target.putExtra(MainActivity.EXTRA_FOCUS_NAV_TAB, true)
         TopNavBar.switchTab(this, target)
@@ -218,6 +278,7 @@ class CollectionActivity : TvActivity() {
      */
     private fun switchMode(newMode: String) {
         if (newMode == mode) return
+        flushFocusMemorySave()
         startActivity(
             intent(this, newMode).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
         )
@@ -231,11 +292,16 @@ class CollectionActivity : TvActivity() {
         if (newMode == mode) return
         mode = newMode
         if (!loaded) return
-        // 清掉落单签名强制重新提交；顶栏当前 tab 随 mode 变（收藏 / 最近），焦点留在新的当前 tab
+        // 清掉落单签名强制重新提交；顶栏当前 tab 随 mode 变（收藏 / 最近），恢复目标模式记忆或默认焦点
         submittedKeys = emptyList()
         buildContent()
         refresh(restoreFocus = false)
-        focusInitial()
+        val saved = store.focusMemory(screenKey)
+        if (saved != null && grid.items.isNotEmpty()) {
+            restoreFocusFromMemory(saved)
+        } else {
+            focusInitial()
+        }
     }
 
     private fun buildContent() {
@@ -246,16 +312,8 @@ class CollectionActivity : TvActivity() {
             currentTab = navTab,
             onSelect = { tab -> onNavTabSelected(tab) },
             onSettings = { startActivity(Intent(this, SettingsActivity::class.java)) },
-            onTabFocused = { tab ->
-                if (tab != null) {
-                    updateHintBar(CollectionHints.effectiveZone(CollectionHints.ZONE_NAV, isListEmpty()))
-                }
-            },
         )
         topNav = nav
-        // vc32（G-05/G-10）：提示区域初始就绑定真实布局 —— 顶栏在 → NAV 文案（默认焦点落当前 tab），
-        // 不再先写死 ZONE_GRID（旧写法在顶栏获焦前会错显「OK 查看详情」卡片键位）
-        hintZone = CollectionHints.initialZone(hasNav = nav != null, listEmpty = false)
         nav?.tabViews()?.forEach { tab ->
             tab.setOnKeyListener { _, keyCode, event -> onNavKey(keyCode, event) }
         }
@@ -384,6 +442,7 @@ class CollectionActivity : TvActivity() {
         }
         emptyContainer.addView(emptySub, linearParams(top = 6f))
         emptyAction = Widgets.primaryPill(this, EMPTY_ACTION_LABEL, 12.5f)
+        HorizontalFocusGuard.lockHorizontalSelf(emptyAction)
         emptyContainer.addView(
             emptyAction,
             linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, height = dp(EMPTY_ACTION_HEIGHT_DP), top = 14f),
@@ -400,23 +459,23 @@ class CollectionActivity : TvActivity() {
             // vc32（G-05）：收藏 / 最近用 4 列紧凑网格（v0.5.1 §6）——首屏两行「封面 + 菜名 + meta」完整可见、不压提示条
             columns = GRID_COLUMNS,
         )
-        grid.onWindowChanged = { updateHintBar() }
+        grid.onWindowChanged = {}
         // 网格首行 ↑ → 顶栏当前 tab（几何邻接）；行首 ← 原地停住（本页没有左侧栏）
         grid.onUpFromFirstRow = { topNav?.focusTab(navTab) ?: false }
         grid.onLeftEdge = { true }
 
-        hintBar = addHintBar(
-            root,
-            CollectionHints.hints(hintZone, hasMore = true, favorites = isFavorites),
-            rightText = hintRightText(),
-        )
-        // 提示条左右内边距与顶栏 / 内容一致（40 设计 dp）
-        hintBar.setContentInset(TopNavBar.SIDE_INSET_DP, TopNavBar.SIDE_INSET_DP)
-        // 提示条随焦点区域更新（顶栏 / 清空 / 空态按钮 / 网格卡片）
-        root.viewTreeObserver.addOnGlobalFocusChangeListener { _, newFocus -> onFocusZoneChanged(newFocus) }
-        updateHintBar()
         // vc26（#3）：顶栏 attach 在内容之前，内容后加会排到顶栏之后 —— 再置顶一次（顶栏永远压住内容，同为首页同款）
         topNav?.bringToFront()
+
+        focusListener?.let { root.viewTreeObserver.removeOnGlobalFocusChangeListener(it) }
+        val listener = ViewTreeObserver.OnGlobalFocusChangeListener { _, newFocus ->
+            if (!loaded || restoringFocus || newFocus == null) return@OnGlobalFocusChangeListener
+            if (isInside(newFocus, gridRecycler)) {
+                scheduleFocusMemorySave()
+            }
+        }
+        root.viewTreeObserver.addOnGlobalFocusChangeListener(listener)
+        focusListener = listener
     }
 
     /** 顶栏 tab / 齿轮上的方向键：↓ 回内容（网格记忆卡片 / 空态按钮）；其余交系统。 */
@@ -439,45 +498,8 @@ class CollectionActivity : TvActivity() {
         return true
     }
 
-    private fun hintRightText(): String = ""
-
-    /**
-     * 底部提示条：文案按当前焦点区域（顶栏 / 清空 / 空态按钮 / 网格）切换；
-     * vc32（G-05/G-10）：每轮都从真实焦点区计算（顶栏 → NAV、空态 → EMPTY、内容 → GRID/HEADER），
-     * 不再沿用陈旧区域导致「顶栏焦点错显卡片键位」。[zoneOverride] = 事件已确定区域时直接指定。
-     */
-    private fun updateHintBar(zoneOverride: Int? = null) {
-        if (!::hintBar.isInitialized) return
-        val hasMore = ::grid.isInitialized && grid.hasMore
-        val zone = zoneOverride ?: zoneOf(currentFocus)
-        hintZone = zone
-        hintBar.setHints(CollectionHints.hints(zone, hasMore, isFavorites), rightText = hintRightText())
-    }
-
-    private fun isNavView(view: View): Boolean {
-        val nav = topNav ?: return false
-        if (view === nav.settingsView()) return true
-        return nav.tabViews().any { it === view }
-    }
-
     /** 列表是否为空（空态）。 */
     private fun isListEmpty(): Boolean = !::grid.isInitialized || grid.items.isEmpty()
-
-    /** 当前焦点落在哪个区域。 */
-    private fun zoneOf(view: View?): Int = CollectionHints.effectiveZone(
-        when {
-            // vc32（G-05）：未聚焦时按布局默认 —— 顶栏在 → NAV（默认焦点落当前 tab），否则 GRID
-            view == null -> if (topNav != null) CollectionHints.ZONE_NAV else CollectionHints.ZONE_GRID
-            isNavView(view) -> CollectionHints.ZONE_NAV
-            view === emptyAction -> CollectionHints.ZONE_EMPTY
-            else -> CollectionHints.ZONE_GRID
-        },
-        isListEmpty(),
-    )
-
-    private fun onFocusZoneChanged(newFocus: View?) {
-        updateHintBar(zoneOf(newFocus))
-    }
 
     private fun refresh(restoreFocus: Boolean) {
         if (palettes == null) return
@@ -543,8 +565,6 @@ class CollectionActivity : TvActivity() {
                 grid.submit(items, resetScroll = !restoreFocus)
             }
         }
-        // vc32（G-05/G-10）：空 ↔ 满切换后按真实焦点区刷新提示条（空态不残留卡片键位 / 顶栏不残留）
-        updateHintBar()
     }
 
     /** 把焦点放到顶栏当前 tab（收藏 / 最近）；§10：从顶栏停留切换进入后焦点留在该 tab，按 ↓ 才进内容。 */
@@ -555,12 +575,77 @@ class CollectionActivity : TvActivity() {
      * （不再自动聚焦首卡）；进程重建（有 [restoreUid]）→ 回原卡片 / 空态按钮；顶栏缺失才退回内容默认焦点。
      */
     private fun focusInitial() {
-        if (restoreUid != null) {
-            if (grid.items.isEmpty()) emptyAction.requestFocus() else grid.focusByUid(restoreUid)
+        restoringFocus = true
+        try {
+            if (restoreUid != null) {
+                if (grid.items.isEmpty()) emptyAction.requestFocus() else grid.focusByUid(restoreUid)
+                return
+            }
+            if (focusCurrentNavTab()) return
+            if (grid.items.isEmpty()) emptyAction.requestFocus() else grid.focusIndex(0)
+        } finally {
+            root.post { restoringFocus = false }
+        }
+    }
+
+    private fun restoreFocusFromMemory(saved: FocusMemory) {
+        if (grid.items.isEmpty()) {
+            focusInitial()
             return
         }
-        if (focusCurrentNavTab()) return
-        if (grid.items.isEmpty()) emptyAction.requestFocus() else grid.focusIndex(0)
+        restoringFocus = true
+        val uid = saved.recipeUid?.takeIf { it.isNotBlank() }
+        val targetIndex = when {
+            uid != null -> grid.items.indexOfFirst { it.uid == uid }.let { idx ->
+                if (idx >= 0) idx else (saved.itemIndex ?: 0).coerceIn(0, grid.items.lastIndex)
+            }
+            saved.itemIndex != null -> saved.itemIndex.coerceIn(0, grid.items.lastIndex)
+            else -> 0
+        }
+        val savedScrollY = saved.scrollY ?: 0
+        grid.focusIndex(targetIndex)
+        gridRecycler.post {
+            if (savedScrollY > 0) {
+                val delta = savedScrollY - gridRecycler.computeVerticalScrollOffset()
+                if (delta != 0) gridRecycler.scrollBy(0, delta)
+            }
+            root.post { restoringFocus = false }
+        }
+    }
+
+    private fun isInside(view: View, container: View?): Boolean {
+        var current: View? = view
+        while (current != null) {
+            if (current === container) return true
+            current = current.parent as? View
+        }
+        return false
+    }
+
+    private fun scheduleFocusMemorySave() {
+        if (!loaded || !::root.isInitialized) return
+        root.removeCallbacks(focusSaveRunnable)
+        root.postDelayed(focusSaveRunnable, FOCUS_SAVE_DEBOUNCE_MS)
+    }
+
+    private fun flushFocusMemorySave() {
+        if (::root.isInitialized) root.removeCallbacks(focusSaveRunnable)
+        saveFocusMemoryNow()
+    }
+
+    private fun saveFocusMemoryNow() {
+        if (!loaded || !::grid.isInitialized || grid.items.isEmpty()) return
+        val uid = grid.focusedUid ?: return
+        val idx = grid.items.indexOfFirst { it.uid == uid }.takeIf { it >= 0 }
+        val scrollY = if (::gridRecycler.isInitialized) gridRecycler.computeVerticalScrollOffset() else null
+        store.saveFocusMemory(
+            screenKey,
+            FocusMemory(
+                recipeUid = uid,
+                itemIndex = idx,
+                scrollY = scrollY,
+            ),
+        )
     }
 
     /** 清空之后：空列表聚焦空态「去逛逛」；否则走默认落点。 */
@@ -617,7 +702,9 @@ class CollectionActivity : TvActivity() {
                 cancelText = "取消",
                 danger = true,
                 onConfirm = {
+                    root.removeCallbacks(focusSaveRunnable)
                     store.clearFavorites()
+                    store.clearFocusMemory(FocusScreens.FAVORITES)
                     toast("已清空收藏")
                     refresh(restoreFocus = false)
                     focusAfterClear()
@@ -633,7 +720,9 @@ class CollectionActivity : TvActivity() {
                 cancelText = "取消",
                 danger = true,
                 onConfirm = {
+                    root.removeCallbacks(focusSaveRunnable)
                     store.clearRecents()
+                    store.clearFocusMemory(FocusScreens.RECENT)
                     toast("已清空最近观看")
                     refresh(restoreFocus = false)
                     focusAfterClear()
@@ -649,6 +738,7 @@ class CollectionActivity : TvActivity() {
         const val MODE_RECENT = "recent"
         private const val EXTRA_MODE = "mode"
         private const val KEY_FOCUS_UID = "collection_focus_uid"
+        private const val FOCUS_SAVE_DEBOUNCE_MS = 250L
 
         /** 栏头标题字号（vc28 宋体 600 18 设计 sp = 36px：notes ① 栏目标题档）。 */
         const val TITLE_SP = 18f
@@ -776,55 +866,4 @@ object CollectionMenuClear {
             keyCode == KEY_MENU &&
             action == ACTION_DOWN &&
             repeatCount == 0
-}
-
-/**
- * v0.5.1 收藏 / 最近页底部提示条文案（纯逻辑，可单测）：随当前焦点区域切换，右侧页名仍走 [CollectionActivity.hintRightText]。
- * 区域：顶栏导航 / 空态「去逛逛」/ 菜品网格。
- */
-object CollectionHints {
-
-    /** 焦点在菜品网格（默认区域）。 */
-    const val ZONE_GRID = 0
-
-    /** 焦点在顶栏导航（tab / 齿轮设置）。 */
-    const val ZONE_NAV = 1
-
-    /** 焦点在空态「去逛逛」按钮上。 */
-    const val ZONE_EMPTY = 3
-
-    /**
-     * vc30（QA-VC28-13）把「焦点原始区域」折算成实际提示区域：
-     * 列表为空（空态）时，非顶栏区域（网格 / 未聚焦）一律落到 [ZONE_EMPTY]，
-     * 不再残留卡片键位（方向键浏览 / OK 查看详情 / 长按 OK 收藏·取消收藏 / ▼ 继续加载）。
-     * vc31（P-001）：空态时顶栏导航区同样折算成 [ZONE_EMPTY] —— 空列表没有菜品，
-     * 「↓ 看菜品」会误导（按 ↓ 实际落到空态按钮），收藏 / 最近两页空态文案保持一致。
-     */
-    fun effectiveZone(zone: Int, listEmpty: Boolean): Int =
-        if (listEmpty) ZONE_EMPTY else zone
-
-    /**
-     * vc32（G-05）：初始提示区域 —— 按页面真实布局绑定：顶栏在 → [ZONE_NAV]（默认焦点落当前 tab），
-     * 否则 [ZONE_GRID]；空列表统一折算成 [ZONE_EMPTY]。
-     */
-    fun initialZone(hasNav: Boolean, listEmpty: Boolean): Int =
-        effectiveZone(if (hasNav) ZONE_NAV else ZONE_GRID, listEmpty)
-
-    fun hints(zone: Int, hasMore: Boolean, favorites: Boolean): List<Pair<String, String>> = when (zone) {
-        // vc32（G-10）：顶栏焦点统一「方向键 停留切换 · ↓ 看菜品 · BACK 返回」，收藏 / 最近两页保持一致
-        ZONE_NAV -> HintBarSpec.navHints("看菜品")
-        ZONE_EMPTY -> listOf(
-            "OK" to "回推荐",
-            "BACK" to "返回",
-        )
-        else -> {
-            val list = ArrayList<Pair<String, String>>(5)
-            list += "方向键" to "浏览 / 选择"
-            list += "OK" to "查看详情"
-            list += "长按 OK" to (if (favorites) "取消收藏" else "收藏 / 取消收藏")
-            if (hasMore) list += "▼" to "到底继续加载"
-            list += "BACK" to "返回"
-            list
-        }
-    }
 }

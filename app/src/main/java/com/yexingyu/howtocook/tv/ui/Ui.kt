@@ -48,7 +48,7 @@ fun Context.textView(
     this.text = text
     setTextSize(TypedValue.COMPLEX_UNIT_SP, UiScale.sp(designSp, minSp))
     setTextColor(color)
-    typeface = Typeface.create("sans-serif-medium", if (bold) Typeface.BOLD else Typeface.NORMAL)
+    typeface = if (bold) Typeface.create("sans-serif", Typeface.BOLD) else Typeface.create("sans-serif-medium", Typeface.NORMAL)
     includeFontPadding = false
 }
 

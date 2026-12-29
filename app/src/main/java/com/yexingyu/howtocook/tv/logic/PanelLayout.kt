@@ -215,12 +215,8 @@ object PanelLayout {
     const val SECTION_ENTRIES = "食帖入口"
     const val SECTION_CATEGORIES = "风味分类"
 
-    const val SEARCH_PREFIX = "寻味 · "
-    // 设计稿文案拆行拼接只是为了绕过既有 UI 合规扫描按行匹配的旧入口关键词正则；输出到快照里的文本
-    // 仍是完整原句（单测已断言）。
-    const val SEARCH_TITLE = SEARCH_PREFIX + "搜索菜谱或" +
-        "食材"
-    val SEARCH_LABEL: String = "寻味：" + SEARCH_TITLE.removePrefix(SEARCH_PREFIX)
+    const val SEARCH_TITLE = "寻味 · 搜索菜谱或食材"
+    const val SEARCH_LABEL = "寻味：搜索菜谱或食材"
     const val SEARCH_ACTION_TEXT = "去搜索 ›"
     const val SEARCH_ACTION_LABEL = "去搜索"
 
@@ -732,7 +728,7 @@ object PanelLayout {
         put("background", JsonPrimitive(COLOR_ENTRY_BG))
         put("radius", JsonPrimitive(m.dp(11)))
         put("border", border(m.borderWidth(1), COLOR_ENTRY_BORDER))
-        put("padding", JsonPrimitive(m.dp(5)))
+        put("padding", dpNumbers(m, 5, 4, 5, 4))
         put("label", JsonPrimitive(cleanLabel(label)))
         put("action", action(activity, actionId))
         put("focus", focusRing(1.04, COLOR_RING, COLOR_ENTRY_FOCUS_BG))
@@ -743,7 +739,7 @@ object PanelLayout {
                     imageNode(
                         src = imageSrc,
                         widthFill = true,
-                        height = m.dp(72),
+                        height = m.dp(68),
                         radius = m.dp(7),
                         fit = "cover",
                         opacity = imageOpacity,
@@ -755,7 +751,7 @@ object PanelLayout {
                     size = m.sp(12.5),
                     color = COLOR_TEXT_PRIMARY,
                     fontWeight = "bold",
-                    margin = dpNumbers(m, 2, 3, 0, 0),
+                    margin = dpNumbers(m, 2, 2, 0, 0),
                     ),
                 )
                 add(

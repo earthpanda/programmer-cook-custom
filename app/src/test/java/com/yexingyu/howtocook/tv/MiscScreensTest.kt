@@ -10,7 +10,6 @@ import com.yexingyu.howtocook.tv.ui.ContinuousRecipeGrid
 import com.yexingyu.howtocook.tv.ui.DetailContent
 import com.yexingyu.howtocook.tv.ui.DetailFocusArea
 import com.yexingyu.howtocook.tv.ui.FocusableCardView
-import com.yexingyu.howtocook.tv.ui.HintBarSpec
 import com.yexingyu.howtocook.tv.ui.HomeContent
 import com.yexingyu.howtocook.tv.ui.RecipeCardView
 import com.yexingyu.howtocook.tv.ui.TopNavBar
@@ -195,76 +194,6 @@ class MiscScreensTest {
         )
     }
 
-    // ------------------------------------------------------------ 提示条随焦点区域
-
-    @Test
-    fun hintBarsFollowFocusZone() {
-        // 分类页：网格默认区
-        val gridMore = CatalogHints.hints(CatalogHints.ZONE_GRID, hasMore = true)
-        assertEquals("查看详情", gridMore.first { it.first == "OK" }.second)
-        assertTrue("还有未加载条目时才有「▼ 到底继续加载」", gridMore.any { it.first == "▼" })
-        assertFalse(
-            "到底后不再提示继续加载",
-            CatalogHints.hints(CatalogHints.ZONE_GRID, hasMore = false).any { it.first == "▼" },
-        )
-        // 顶栏 / 分类 chip / 筛选 chip：三套文案各不相同，OK 语义随区域变
-        // vc32（G-10）：顶栏焦点统一「方向键 停留切换 · ↓ 看分类 · BACK 返回」，不再写「OK 切换页面」
-        assertEquals(HintBarSpec.navHints("看分类"), CatalogHints.hints(CatalogHints.ZONE_NAV, true))
-        assertTrue("顶栏提示不再有「OK 切换页面」", CatalogHints.hints(CatalogHints.ZONE_NAV, true).none { it.first == "OK" })
-        assertEquals("切换分类", CatalogHints.hints(CatalogHints.ZONE_CATEGORY, true).first { it.first == "OK" }.second)
-        assertEquals("应用筛选", CatalogHints.hints(CatalogHints.ZONE_FILTER, true).first { it.first == "OK" }.second)
-        val catalogZones = listOf(
-            CatalogHints.ZONE_GRID,
-            CatalogHints.ZONE_NAV,
-            CatalogHints.ZONE_CATEGORY,
-            CatalogHints.ZONE_FILTER,
-        )
-        for (zone in catalogZones) {
-            val hints = CatalogHints.hints(zone, true)
-            assertTrue("区域 $zone 至少一条提示", hints.isNotEmpty())
-            assertTrue("区域 $zone 的键 / 文案都不为空", hints.all { it.first.isNotBlank() && it.second.isNotBlank() })
-        }
-
-        // 收藏 / 最近：长按语义随模式变；顶栏 / 清空 / 空态各有文案
-        val favGrid = CollectionHints.hints(CollectionHints.ZONE_GRID, hasMore = true, favorites = true)
-        assertEquals("取消收藏", favGrid.first { it.first == "长按 OK" }.second)
-        assertTrue(favGrid.any { it.first == "▼" })
-        val recentGrid = CollectionHints.hints(CollectionHints.ZONE_GRID, hasMore = false, favorites = false)
-        assertEquals("收藏 / 取消收藏", recentGrid.first { it.first == "长按 OK" }.second)
-        assertFalse(recentGrid.any { it.first == "▼" })
-        // vc32（G-10）：收藏 / 最近顶栏焦点统一「方向键 停留切换 · ↓ 看菜品 · BACK 返回」
-        assertEquals(
-            HintBarSpec.navHints("看菜品"),
-            CollectionHints.hints(CollectionHints.ZONE_NAV, true, favorites = true),
-        )
-        assertEquals(
-            HintBarSpec.navHints("看菜品"),
-            CollectionHints.hints(CollectionHints.ZONE_NAV, true, favorites = false),
-        )
-        assertEquals(
-            "回推荐",
-            CollectionHints.hints(CollectionHints.ZONE_EMPTY, true, favorites = false).first { it.first == "OK" }.second,
-        )
-
-        // 设置：设置项 OK 说明跟着焦点按钮走；顶栏导航区单独一套
-        assertEquals(
-            listOf("方向键" to "选择", "OK" to "检查菜单更新", "BACK" to "返回"),
-            SettingsHints.hints("检查菜单更新"),
-        )
-        assertEquals("确定", SettingsHints.hints("  ").first { it.first == "OK" }.second)
-        // vc32（G-10）：设置页顶栏焦点统一「方向键 停留切换 · ↓ 设置项 · BACK 返回」
-        assertEquals(
-            HintBarSpec.navHints("设置项"),
-            SettingsHints.hints(SettingsHints.OK_DEFAULT, SettingsHints.ZONE_NAV),
-        )
-        // 首页顶栏焦点同样走统一规范（除搜索页外全站一致）
-        assertEquals(HintBarSpec.navHints("看菜品"), HomeContent.hintHints(HomeContent.navTag("catalog")))
-
-        // 技巧：正文只提示滚动阅读；焦点在「‹ 返回」时补 OK 说明
-        assertTrue(TipHints.hints(TipHints.ZONE_BODY).none { it.first == "OK" })
-        assertEquals("返回上一页", TipHints.hints(TipHints.ZONE_BACK).first { it.first == "OK" }.second)
-    }
-
     // ------------------------------------------------------------ 收藏 / 最近 刷新不闪骨架
 
     // ------------------------------------------------------------ vc30：清空收藏文案 / 空态提示条不残留卡片键位
@@ -314,124 +243,9 @@ class MiscScreensTest {
     }
 
     @Test
-    fun vc30EmptyCollectionHintsDropCardKeys() {
-        // QA-VC28-13：空态（收藏 / 最近）提示条不得残留卡片键位（长按 OK / OK 查看详情 / ▼ 继续加载）
-        // 非空列表：区域原样保留（网格 = 卡片键位、空态按钮 = 回推荐、顶栏 = 导航）
-        assertEquals(CollectionHints.ZONE_GRID, CollectionHints.effectiveZone(CollectionHints.ZONE_GRID, listEmpty = false))
-        assertEquals(CollectionHints.ZONE_EMPTY, CollectionHints.effectiveZone(CollectionHints.ZONE_EMPTY, listEmpty = false))
-        assertEquals(CollectionHints.ZONE_NAV, CollectionHints.effectiveZone(CollectionHints.ZONE_NAV, listEmpty = false))
-
-        // 空态：网格 / 顶栏（vc31 P-001：空列表没有菜品，「↓ 看菜品」误导）
-        // 一律折算成空态提示，不含卡片键位
-        for (raw in listOf(CollectionHints.ZONE_GRID, CollectionHints.ZONE_NAV)) {
-            val zone = CollectionHints.effectiveZone(raw, listEmpty = true)
-            assertEquals("空态时区域 $raw 折算成 ZONE_EMPTY", CollectionHints.ZONE_EMPTY, zone)
-            for (favorites in listOf(true, false)) {
-                for (hasMore in listOf(true, false)) {
-                    val hints = CollectionHints.hints(zone, hasMore, favorites)
-                    assertTrue("空态提示非空", hints.isNotEmpty())
-                    assertTrue("空态键 / 文案都不为空", hints.all { it.first.isNotBlank() && it.second.isNotBlank() })
-                    assertEquals("空态 OK = 回推荐", "回推荐", hints.first { it.first == "OK" }.second)
-                    assertEquals("空态提示只剩两条（OK 回推荐 / BACK 返回）", 2, hints.size)
-                    assertFalse("空态不得残留「长按 OK」", hints.any { it.first == "长按 OK" })
-                    assertFalse("空态不得残留「▼ 继续加载」", hints.any { it.first == "▼" })
-                    assertFalse("空态不得出现「查看详情」/「收藏」卡片语义", hints.any { it.second.contains("查看详情") || it.second.contains("收藏") })
-                }
-            }
-        }
-        // 非空列表的顶栏区走 vc32（G-10）统一导航文案（方向键 停留切换 / ↓ 看菜品 / BACK 返回）
-        assertEquals(
-            HintBarSpec.navHints("看菜品"),
-            CollectionHints.hints(CollectionHints.ZONE_NAV, hasMore = true, favorites = true),
-        )
-        // 满态网格才出现卡片键位
-        val favFull = CollectionHints.hints(
-            CollectionHints.effectiveZone(CollectionHints.ZONE_GRID, listEmpty = false),
-            hasMore = true,
-            favorites = true,
-        )
-        assertEquals("方向键" to "浏览 / 选择", favFull.first { it.first == "方向键" })
-        assertEquals("OK" to "查看详情", favFull.first { it.first == "OK" })
-        assertEquals("长按 OK" to "取消收藏", favFull.first { it.first == "长按 OK" })
-        assertTrue(favFull.any { it.first == "▼" })
-
-        // 源码级：焦点区域 / 提示条刷新都先折算空态，列表变空 / 变满后 refresh 同步一次
+    fun vc30EmptyCollectionKeepsEmptyStateCheck() {
         val collection = src("CollectionActivity.kt")
-        assertTrue(
-            "zoneOf 经 effectiveZone 折算，空列表按空态判定",
-            collection.contains("private fun isListEmpty(): Boolean") &&
-                collection.contains("private fun zoneOf(view: View?): Int = CollectionHints.effectiveZone(") &&
-                collection.contains("isListEmpty(),"),
-        )
-        assertTrue(
-            "提示条刷新按真实焦点区折算（空态不残留卡片键位）",
-            collection.contains("val zone = zoneOverride ?: zoneOf(currentFocus)") &&
-                collection.contains("CollectionHints.hints(zone, hasMore, isFavorites)"),
-        )
-        assertTrue(
-            "空 ↔ 满切换后 refresh 按真实焦点区刷新提示条",
-            collection.contains("updateHintBar()") &&
-                collection.contains("private fun zoneOf(view: View?): Int = CollectionHints.effectiveZone("),
-        )
-        assertTrue("空态主按钮映射 ZONE_EMPTY", collection.contains("view === emptyAction -> CollectionHints.ZONE_EMPTY"))
-        assertTrue(
-            "换模式重建内容时区域绑定真实布局（顶栏在 → NAV，不写死 ZONE_GRID）",
-            collection.contains("hintZone = CollectionHints.initialZone(hasNav = nav != null, listEmpty = false)"),
-        )
-    }
-
-    @Test
-    fun vc31EmptyFavoritesHintsOnNavTabMatchRecentEmptyHints() {
-        // P-001：收藏页空态、焦点在顶栏「收藏」tab 时，提示条不得再含卡片键位「↓ 看菜品」，
-        // 且与同条件下的最近页空态提示一致（OK 回推荐 / BACK 返回）
-        assertEquals(
-            "空态顶栏焦点折算成 ZONE_EMPTY",
-            CollectionHints.ZONE_EMPTY,
-            CollectionHints.effectiveZone(CollectionHints.ZONE_NAV, listEmpty = true),
-        )
-        val allZones = listOf(
-            CollectionHints.ZONE_GRID,
-            CollectionHints.ZONE_NAV,
-            CollectionHints.ZONE_EMPTY,
-        )
-        for (zone in allZones) {
-            val effective = CollectionHints.effectiveZone(zone, listEmpty = true)
-            assertEquals("空态时区域 $zone 折算成 ZONE_EMPTY", CollectionHints.ZONE_EMPTY, effective)
-            for (favorites in listOf(true, false)) {
-                for (hasMore in listOf(true, false)) {
-                    val hints = CollectionHints.hints(effective, hasMore, favorites)
-                    assertFalse("收藏=$favorites 空态不得出现卡片键位「看菜品」", hints.any { it.second.contains("看菜品") })
-                    assertFalse("收藏=$favorites 空态不得出现「↓」键", hints.any { it.first == "↓" })
-                    assertFalse("收藏=$favorites 空态不得出现「收藏」卡片键位", hints.any { it.second.contains("收藏") })
-                    assertFalse("收藏=$favorites 空态不得出现「查看详情」卡片键位", hints.any { it.second.contains("查看详情") })
-                    assertFalse("收藏=$favorites 空态不得出现「清空列表」栏头键位", hints.any { it.second.contains("清空列表") })
-                    assertEquals(
-                        "空态提示 = OK 回推荐 / BACK 返回",
-                        listOf("OK" to "回推荐", "BACK" to "返回"),
-                        hints,
-                    )
-                }
-            }
-        }
-        // 收藏空态与最近空态（同为顶栏焦点）文案完全一致
-        val favEmpty = CollectionHints.hints(
-            CollectionHints.effectiveZone(CollectionHints.ZONE_NAV, listEmpty = true),
-            hasMore = true,
-            favorites = true,
-        )
-        val recentEmpty = CollectionHints.hints(
-            CollectionHints.effectiveZone(CollectionHints.ZONE_NAV, listEmpty = true),
-            hasMore = true,
-            favorites = false,
-        )
-        assertEquals(favEmpty, recentEmpty)
-        // 源码级：空态折算不再对顶栏导航区豁免
-        val collection = src("CollectionActivity.kt")
-        assertTrue(
-            "effectiveZone 空态统一折算成 ZONE_EMPTY（含顶栏导航区）",
-            collection.contains("if (listEmpty) ZONE_EMPTY else zone"),
-        )
-        assertFalse("effectiveZone 不再对 ZONE_NAV 豁免空态折算", collection.contains("listEmpty && zone != ZONE_NAV"))
+        assertTrue("空列表判定存在", collection.contains("private fun isListEmpty(): Boolean"))
     }
 
     @Test
@@ -514,7 +328,7 @@ class MiscScreensTest {
                 catalog.contains("CHIP_RADIUS_DP = 4f") &&
                 catalog.contains("FocusVisual.chipStates("),
         )
-        assertTrue("网格 3 列（vc28 大卡）", ContinuousRecipeGrid.COLUMNS == 3 && src("ui/ContinuousRecipeGrid.kt").contains("const val COLUMNS = 3"))
+        assertTrue("网格 4 列（vc59）", ContinuousRecipeGrid.COLUMNS == 4 && src("ui/ContinuousRecipeGrid.kt").contains("const val COLUMNS = 4"))
         // 筛选 chips：带命中数 + 无结果置灰 / 不可聚焦 / 跳过焦点
         assertTrue("每个分类都重新算 chip 命中数", catalog.contains("chipCounts = CatalogChips.counts(base)"))
         assertTrue("chip 文案 = 标签 + 命中数", catalog.contains("val label = CatalogChips.label(f, count)"))
@@ -530,9 +344,9 @@ class MiscScreensTest {
             catalog.contains("nav?.tabViews()?.forEach") && catalog.contains("tab.setOnKeyListener") &&
                 catalog.contains("if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) return focusSelectedCategoryTile()"),
         )
-        assertTrue("筛选 chip ↑ → 当前分类磁贴", catalog.contains("KeyEvent.KEYCODE_DPAD_UP -> focusSelectedCategoryTile()"))
+        assertTrue("筛选 chip ↑ → 顶栏当前分类 tab", Regex("KeyEvent\\.KEYCODE_DPAD_UP -> \\{\\s*focusCurrentNavTab\\(\\)\\s*true\\s*\\}").containsMatchIn(catalog))
         assertTrue("网格首行 ↑ → 当前筛选 chip", catalog.contains("grid.onUpFromFirstRow = { focusSelectedChip() }"))
-        assertTrue("网格行首 ← → 当前分类磁贴", catalog.contains("grid.onLeftEdge = { focusSelectedCategoryTile() }"))
+        assertTrue("网格任意行行首 ← → 当前选中分类磁贴（vc67 明确跨带例外）", Regex("grid\\.onLeftEdge = \\{\\s*focusSelectedCategoryTile\\(\\)\\s*true\\s*\\}").containsMatchIn(catalog))
         assertTrue("磁贴列可纵向滚动 + 焦点磁贴滚动入视口带余量", catalog.contains("categoryScroll = object : ScrollView(this)") && catalog.contains("TILE_SCROLL_PAD_DP"))
         assertTrue(
             "vc29/vc32（G-04）磁贴列常显极细滚动指示（2 设计 dp 浅褐 rule_main 滑块，不淡出）+ 底部 ≥8 设计 dp 留白 + 右侧 8 设计 dp 间隙",
@@ -546,12 +360,7 @@ class MiscScreensTest {
                 catalog.contains("rightMargin = dp(TILE_SCROLLBAR_GAP_DP)") &&
                 catalog.contains("setPadding(0, dp(TILE_ROW_PAD_V_DP), 0, dp(TILE_LIST_BOTTOM_PAD_DP))"),
         )
-        // 提示条 / 页名 / 深链入口保持不变
-        assertTrue(
-            "提示条随焦点区域切换（vc32：按真实焦点区计算）",
-            catalog.contains("addOnGlobalFocusChangeListener") && catalog.contains("CatalogHints.hints(zone, hasMore)"),
-        )
-        assertTrue("右侧页名已去掉离线字样", catalog.contains("HINT_RIGHT = \"\""))
+        // 深链 / 首页场景初始筛选入口保持不变
         assertTrue("深链 / 首页场景初始筛选入口保留", catalog.contains("fun intent(context: Context, categoryKey: String? = null, filter: RecipeFilter? = null)") &&
             catalog.contains("EXTRA_FILTER") && catalog.contains("RecipeFilter.fromKey(reqFilter)"))
 
@@ -567,8 +376,8 @@ class MiscScreensTest {
         assertTrue("数据加载后走 focusCurrentNavTabOrGrid()", catalog.contains("focusCurrentNavTabOrGrid()"))
         val catalogLoadPath = catalog.substring(catalog.indexOf("buildContent()"), catalog.indexOf("onFailure"))
         assertTrue(
-            "首次加载后不再自动聚焦首卡（改落顶栏当前 tab）",
-            catalogLoadPath.contains("focusCurrentNavTabOrGrid()") && !catalogLoadPath.contains("focusFirstCardOrChip()"),
+            "首次加载后走 applyEntryIntentOrMemory（无记忆时落顶栏当前 tab，不自动聚焦首卡）",
+            catalogLoadPath.contains("applyEntryIntentOrMemory(") && !catalogLoadPath.contains("focusFirstCardOrChip()"),
         )
         assertTrue("顶栏 tab 按 ↓ 仍可达分类磁贴 / 筛选 / 网格", catalog.contains("if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) return focusSelectedCategoryTile()"))
         // 透明顶栏不透字（§9-1）：内容整体从顶栏下方 CONTENT_TOP_DP 起，网格只在自己的裁剪区内滚动
@@ -634,15 +443,8 @@ class MiscScreensTest {
         assertTrue("网格首行 ↑ 回顶栏当前 tab", collection.contains("grid.onUpFromFirstRow = { topNav?.focusTab(navTab) ?: false }"))
         assertTrue("内容没变就不重复提交（不闪骨架）", collection.contains("if (!CollectionListDiff.isUnchanged(submittedKeys, keys))"))
         assertTrue("提交签名 = uid + 副信息", collection.contains("CollectionListDiff.keys(items, subs)"))
-        assertTrue(
-            "提示条随焦点区域切换（vc32：按真实焦点区折算，不残留卡片键位）",
-            collection.contains("addOnGlobalFocusChangeListener") &&
-                collection.contains("private fun zoneOf(view: View?): Int = CollectionHints.effectiveZone(") &&
-                collection.contains("CollectionHints.hints(zone, hasMore, isFavorites)"),
-        )
         assertTrue("取消收藏后焦点落在原位置", collection.contains("restoreFocusOrEmpty(indexBefore)"))
         assertTrue("空列表时隐藏栏头 MENU 提示文本", collection.contains("CollectionMenuClear.shouldShowHint(hasItems)"))
-        assertTrue("右侧页名仍走 hintRightText()", collection.contains("hintRightText()"))
         // §9 小配套：顶栏切回「推荐」带 EXTRA_FOCUS_NAV_TAB；空态「去逛逛」回首页走默认焦点；用默认 autoFocusCurrentTab
         assertTrue("顶栏切回首页走 goHome(focusNavTab = true)", collection.contains("TopNavTab.RECOMMEND -> goHome(focusNavTab = true)"))
         assertTrue("goHome 带 MainActivity.EXTRA_FOCUS_NAV_TAB", collection.contains("if (focusNavTab) target.putExtra(MainActivity.EXTRA_FOCUS_NAV_TAB, true)"))
@@ -655,10 +457,10 @@ class MiscScreensTest {
         assertTrue("清空后聚焦空态「去逛逛」", collection.contains("focusAfterClear()"))
         // vc32（G-05 / G-14）：4 列紧凑网格 + 空态收起 gridHost（真正垂直居中）+ 空态隐藏「清空」
         assertTrue(
-            "vc32（G-05）收藏 / 最近网格 4 列紧凑（v0.5.1 §6）",
+            "vc32（G-05）收藏 / 最近网格 4 列紧凑（v0.5.1 §6；vc59 分类也统一 4 列）",
             CollectionActivity.GRID_COLUMNS == 4 &&
                 collection.contains("columns = GRID_COLUMNS") &&
-                ContinuousRecipeGrid.COLUMNS == 3,
+                ContinuousRecipeGrid.COLUMNS == 4,
         )
         assertTrue(
             "vc32（G-14）空态把网格容器一起收起（不再与空态同权重各占一半、重心沉到下半屏）",
@@ -679,19 +481,13 @@ class MiscScreensTest {
         assertTrue("设置页不再放返回胶囊", !settings.contains("Widgets.backPill("))
         assertTrue("顶栏第 5 项 tab 路由齐全", settings.contains("TopNavTab.RECOMMEND ->") && settings.contains("TopNavTab.SEARCH ->"))
         assertTrue("内容顶距跟顶栏", settings.contains("TopNavBar.CONTENT_TOP_DP else TvActivity.SAFE_TOP_DP"))
-        assertTrue("设置提示条随焦点区域 / 按钮更新", settings.contains("SettingsHints.hints(okLabelFor(null))") &&
-            settings.contains("SettingsHints.hints(okLabelFor(view), zone)") && settings.contains("updateHintBarFor(newFocus)"))
         assertTrue("顶栏 ↔ 设置项焦点链（顶栏 ↓ 内容首项 / 首项 ↑ 顶栏锚点）", settings.contains("wireNavFocus(first)") && settings.contains("first.nextFocusUpId = upId"))
         assertTrue("初始焦点仍落在检查菜单更新", settings.contains("checkUpdateBtn.post { if (currentFocus == null) checkUpdateBtn.requestFocus() }"))
         assertTrue("设置页切回「推荐」带 EXTRA_FOCUS_NAV_TAB", settings.contains("putExtra(MainActivity.EXTRA_FOCUS_NAV_TAB, true)"))
         assertTrue("设置页 attachTopNav 用默认 autoFocusCurrentTab", !settings.contains("autoFocusCurrentTab"))
 
         val tip = src("TipActivity.kt")
-        assertTrue("技巧提示条随焦点切换", tip.contains("TipHints.hints(hintZone)") && tip.contains("addOnGlobalFocusChangeListener"))
         assertTrue("技巧页仍用统一返回胶囊", tip.contains("Widgets.backPill(this)"))
-
-        val hint = src("ui/HintBarView.kt")
-        assertTrue("提示条文案不变时不重建子 View", hint.contains("if (signature == lastSignature) return"))
     }
 
     @Test
@@ -823,8 +619,8 @@ class MiscScreensTest {
         assertFalse("设置页切页不再裸 startActivity（齿轮 / 设置入口除外）", settings.contains("startActivity(CatalogActivity.intent") || settings.contains("startActivity(SearchActivity.intent"))
 
         val collection = src("CollectionActivity.kt")
-        assertTrue("收藏 / 最近切到分类、搜索走 switchTab", collection.contains("TopNavTab.CATALOG -> TopNavBar.switchTab(this, CatalogActivity.intent(this, null))") &&
-            collection.contains("TopNavTab.SEARCH -> TopNavBar.switchTab(this, SearchActivity.intent(this, query = null))"))
+        assertTrue("收藏 / 最近切到分类、搜索走 switchTab", collection.contains("TopNavBar.switchTab(this, CatalogActivity.intent(this, null))") &&
+            collection.contains("TopNavBar.switchTab(this, SearchActivity.intent(this, query = null))"))
         assertTrue("goHome 走 switchTab（回首页 = CLEAR_TOP|SINGLE_TOP + finish 本页）", collection.contains("private fun goHome(focusNavTab: Boolean)") &&
             collection.contains("TopNavBar.switchTab(this, target)"))
         assertTrue(
@@ -872,8 +668,8 @@ class MiscScreensTest {
         assertTrue("清空最近观看 → 清空收藏（同一行）", settings.contains("clearRecentBtn.nextFocusRightId = clearFavoritesBtn.id"))
         assertTrue("清空收藏 ← 清空最近观看", settings.contains("clearFavoritesBtn.nextFocusLeftId = clearRecentBtn.id"))
         assertTrue(
-            "取消下载 ← 检查应用更新 / ↑ 检查菜单更新 / ↓ 清空最近观看（下载中同行右侧）",
-            settings.contains("appCancelBtn.nextFocusLeftId = appCheckBtn.id") &&
+            "取消下载 ← 检查应用更新（HorizontalFocusGuard.wireHorizontalRow） / ↑ 检查菜单更新 / ↓ 清空最近观看（下载中同行右侧）",
+            settings.contains("HorizontalFocusGuard.wireHorizontalRow(listOf(appCheckBtn, appCancelBtn))") &&
                 settings.contains("appCancelBtn.nextFocusUpId = checkUpdateBtn.id") &&
                 settings.contains("appCancelBtn.nextFocusDownId = clearRecentBtn.id"),
         )
@@ -957,9 +753,9 @@ class MiscScreensTest {
         // ---- B（vc28 宋韵食帖字体）：宋体只做标题 / 卡名（serifBold / serifSemiBold），黑体做正文 / meta / 按钮 ----
         val card = src("ui/RecipeCardView.kt")
         assertTrue(
-            "网格卡菜名 = 宋体 600 15 设计 sp（Fonts.serifSemiBold，2 行不截断）",
+            "网格卡菜名 = 宋体 600 14 设计 sp（Fonts.serifSemiBold，2 行不截断）",
             card.contains("nameView.typeface = Fonts.serifSemiBold(context)") &&
-                card.contains("NAME_SP = 15f") && card.contains("nameView.maxLines = NAME_LINES") &&
+                card.contains("NAME_SP = 14f") && card.contains("nameView.maxLines = NAME_LINES") &&
                 card.contains("NAME_LINES = 2"),
         )
         assertTrue("菜名颜色 t_1（主文字）", card.contains("nameView = context.textView(\"\", nameDesignSp, context.color(R.color.t_1))"))
@@ -1055,13 +851,11 @@ class MiscScreensTest {
         )
         assertTrue(settings.contains("\"重试\"") && settings.contains("checkManually(") && settings.contains("rollbackToBuiltinPack()"))
         assertTrue(settings.contains("清空最近观看") && settings.contains("清空收藏"))
-        assertTrue(settings.contains("rightText = \"\""))
 
         val tip = src("TipActivity.kt")
         assertTrue("技巧标题 16 设计 sp", tip.contains("TITLE_SP = 16f"))
         assertTrue("技巧正文 13 设计 sp（≥ 12.5）", tip.contains("BODY_SP = 13f"))
         assertTrue("技巧正文仍走 TipFormatter 清洗", tip.contains("TipFormatter.lines(tip)"))
-        assertTrue("技巧提示条右侧留空（去掉离线字样）", tip.contains("rightText = \"\""))
 
         // 写作用域 7 个文件：不引用旧 / 兼容 token 名，不写 A 深色死色，不出现 < 10.5 设计 sp 的常量
         val mine = listOf(
@@ -1071,7 +865,6 @@ class MiscScreensTest {
             "TipActivity.kt",
             "ui/ContinuousRecipeGrid.kt",
             "ui/FocusableCardView.kt",
-            "ui/HintBarView.kt",
         )
         val bannedTokens = listOf(
             "R.color.primary",
@@ -1114,11 +907,11 @@ class MiscScreensTest {
         // 顶部 / 底部纸底渐隐（≥ 8 设计 dp）
         assertTrue("分类磁贴列上下沿纸底渐隐 ≥ 8 设计 dp", CatalogActivity.TILE_FADE_DP >= 8f)
         assertTrue(
-            "ScrollView dispatchDraw 绘制上下纸底渐隐（LinearGradient）",
+            "ScrollView dispatchDraw 绘制上下纸底渐隐（LinearGradient 且叠加 scrollY 钉在视口上下沿）",
             catalog.contains("override fun dispatchDraw(canvas: Canvas)") &&
                 catalog.contains("LinearGradient(") &&
-                catalog.contains("canvas.drawRect(0f, 0f, width.toFloat(), fade.toFloat(), paint)") &&
-                catalog.contains("canvas.drawRect(0f, (height - fade).toFloat(), width.toFloat(), height.toFloat(), paint)"),
+                catalog.contains("canvas.drawRect(0f, topY, width.toFloat(), topY + fade.toFloat(), fadePaint)") &&
+                catalog.contains("canvas.drawRect(0f, bottomY - fade.toFloat(), width.toFloat(), bottomY, fadePaint)"),
         )
         // 滚动条改浅褐 rule_main（#D9C9AE），不再用朱砂；右移留 ≥ 6 设计 dp 间隙，不压焦点环
         assertTrue(
@@ -1166,24 +959,6 @@ class MiscScreensTest {
             compactCard * 2 + ContinuousRecipeGrid.ROW_GAP <= gridHeight,
         )
         assertTrue("3 列大卡两行放不下（G-05 根因）", bigCard * 2 + ContinuousRecipeGrid.ROW_GAP > gridHeight)
-
-        // G-05：hintZone 初始绑定真实焦点区（顶栏 → NAV，内容 → GRID；空态 → EMPTY）
-        assertEquals(CollectionHints.ZONE_NAV, CollectionHints.initialZone(hasNav = true, listEmpty = false))
-        assertEquals(CollectionHints.ZONE_GRID, CollectionHints.initialZone(hasNav = false, listEmpty = false))
-        assertEquals(CollectionHints.ZONE_EMPTY, CollectionHints.initialZone(hasNav = true, listEmpty = true))
-        assertTrue(
-            "提示条每轮按真实焦点区计算（顶栏 → NAV，不再残留卡片键位）",
-            collection.contains("hintZone = CollectionHints.initialZone(hasNav = nav != null, listEmpty = false)") &&
-                collection.contains("val zone = zoneOverride ?: zoneOf(currentFocus)") &&
-                collection.contains("view == null -> if (topNav != null) CollectionHints.ZONE_NAV else CollectionHints.ZONE_GRID") &&
-                collection.contains("onTabFocused = { tab ->"),
-        )
-        val navHints = CollectionHints.hints(CollectionHints.ZONE_NAV, hasMore = true, favorites = false)
-        assertFalse(
-            "顶栏焦点提示不得出现卡片键位",
-            navHints.any { it.first == "长按 OK" || it.second == "查看详情" || it.second.contains("看菜品") && it.first == "OK" },
-        )
-        assertEquals("顶栏焦点提示统一走 HintBarSpec", HintBarSpec.navHints("看菜品"), navHints)
     }
 
     @Test
@@ -1312,54 +1087,6 @@ class MiscScreensTest {
     }
 
     @Test
-    fun vc32HintBarUnifiedAcrossPages() {
-        // G-10：顶栏焦点统一「方向键 停留切换 · ↓ <去本页内容> · BACK 返回」
-        val base = HintBarSpec.navHints("看分类")
-        assertEquals(
-            listOf("方向键" to "停留切换", "↓" to "看分类", "BACK" to "返回"),
-            base,
-        )
-        assertTrue(HintBarSpec.isNavHints(base))
-        assertFalse("统一顶栏提示不再写「OK 切换页面」", base.any { it.first == "OK" || it.second == "切换页面" })
-        // 分类 / 收藏 / 最近 / 设置 / 首页顶栏：同一键序与说明（搜索页走 SearchHintPolicy，不在本规范内）
-        val navPages = listOf(
-            CatalogHints.hints(CatalogHints.ZONE_NAV, true),
-            CollectionHints.hints(CollectionHints.ZONE_NAV, true, favorites = true),
-            CollectionHints.hints(CollectionHints.ZONE_NAV, true, favorites = false),
-            SettingsHints.hints(SettingsHints.OK_DEFAULT, SettingsHints.ZONE_NAV),
-            HomeContent.hintHints(HomeContent.navTag("favorites")),
-        )
-        navPages.forEachIndexed { index, hints ->
-            assertTrue("第 $index 套顶栏提示应为统一规范：$hints", HintBarSpec.isNavHints(hints))
-            assertEquals("方向键说明统一「停留切换」", "停留切换", hints[0].second)
-            assertEquals("BACK 说明统一「返回」", "返回", hints[2].second)
-            assertFalse("不得出现「OK 切换页面」", hints.any { it.second.contains("切换页面") || it.first == "OK" })
-        }
-        // 收藏 / 最近顶栏焦点文案完全一致
-        assertEquals(
-            CollectionHints.hints(CollectionHints.ZONE_NAV, true, favorites = true),
-            CollectionHints.hints(CollectionHints.ZONE_NAV, true, favorites = false),
-        )
-        // 空态不用卡片键位（收藏 / 最近两页一致）
-        for (favorites in listOf(true, false)) {
-            val empty = CollectionHints.hints(
-                CollectionHints.initialZone(hasNav = true, listEmpty = true),
-                hasMore = true,
-                favorites = favorites,
-            )
-            assertEquals(listOf("OK" to "回推荐", "BACK" to "返回"), empty)
-        }
-        // 源码：分类 / 收藏 / 最近 / 设置 / 首页顶栏提示都走 HintBarSpec（不再手写导航文案）
-        for (name in listOf("CatalogActivity.kt", "CollectionActivity.kt", "SettingsActivity.kt")) {
-            assertTrue("$name 顶栏提示走 HintBarSpec.navHints", src(name).contains("HintBarSpec.navHints("))
-        }
-        assertTrue("ui/HomeContent.kt 顶栏提示走 HintBarSpec.navHints", src("ui/HomeContent.kt").contains("HintBarSpec.navHints(HINT_NAV_DOWN)"))
-        // 详情 / 技巧键位不冲突、保持原样
-        assertTrue(DetailContent.hintsFor(DetailFocusArea.STEPS).contains("方向键" to "滚动步骤"))
-        assertEquals(listOf("方向键" to "滚动阅读", "BACK" to "返回"), TipHints.hints(TipHints.ZONE_BODY))
-    }
-
-    @Test
     fun vc32SettingsKeepsFocusWhileCheckingAndDisablesEmptyClearButtons() {
         val settings = src("SettingsActivity.kt")
         // G-11 ①：检查更新加载时保持焦点在原按钮，绝不跳「回滚到内置数据包」
@@ -1401,7 +1128,7 @@ class MiscScreensTest {
             "焦点链按可用态跳过置灰清空按钮",
             settings.contains("private fun wireStorageFocus(recentOn: Boolean, favoritesOn: Boolean)") &&
                 settings.contains("clearFavoritesBtn.nextFocusUpId = if (recentOn) clearRecentBtn.id else appCheckBtn.id") &&
-                settings.contains("clearRecentBtn.nextFocusRightId = if (favoritesOn) clearFavoritesBtn.id else clearRecentBtn.id"),
+                settings.contains("HorizontalFocusGuard.wireHorizontalRow(listOf(clearRecentBtn, clearFavoritesBtn))"),
         )
     }
 
@@ -1485,7 +1212,7 @@ class MiscScreensTest {
     @Test
     fun vc38SettingsFirstScreenFitsCheckMenuUpdateAfterTitleTrim() {
         val viewport = SettingsActivity.settingsFirstScreenViewportHeightDp()
-        assertEquals("设置页首屏可视高 450 设计 dp（540−52−38）", 450f, viewport, 0.01f)
+        assertEquals("设置页首屏可视高 461 设计 dp（540−52−27）", 461f, viewport, 0.01f)
         // vc37 原布局（trim 传 0，实测行盒 65.5 / 45.5）：内容底 551 设计 dp，超出首屏 101 设计 dp（= 202px），复现 M-02
         val before = SettingsActivity.settingsFirstScreenContentBottomDp(
             hasRollback = true,
@@ -1539,6 +1266,86 @@ class MiscScreensTest {
             settings.contains("checkUpdateBtn.post { if (currentFocus == null) checkUpdateBtn.requestFocus() }") &&
                 settings.contains("contentScroll.post { if (contentScroll.scrollY != 0) contentScroll.scrollTo(0, 0) }"),
         )
+    }
+
+    @Test
+    fun vc64CatalogStrictHorizontalBandNavigation() {
+        val catalog = src("CatalogActivity.kt")
+        val grid = src("ui/ContinuousRecipeGrid.kt")
+
+        // 1) filterRow 首/尾 chip LEFT/RIGHT 原地停住，不再垂直跳到左列分类磁贴，且行内显式链式锁定
+        assertTrue(
+            "filterRow 首 chip 按 LEFT 原地停住（不再调用 focusSelectedCategoryTile）",
+            catalog.contains("KeyEvent.KEYCODE_DPAD_LEFT -> f == CatalogChips.firstAvailable(chipCounts)") &&
+                catalog.contains("KeyEvent.KEYCODE_DPAD_RIGHT -> f == CatalogChips.lastAvailable(chipCounts)") &&
+                catalog.contains("HorizontalFocusGuard.wireHorizontalRow(RecipeFilter.entries.mapNotNull { filterChips[it] })"),
+        )
+        // 2) 左列分类磁贴按 RIGHT 自然回右侧网格（focusGridFromChips），按 LEFT 原地停住
+        assertTrue(
+            "分类磁贴按 RIGHT 回右侧网格（不锁死），按 LEFT 原地停住",
+            Regex("KeyEvent\\.KEYCODE_DPAD_RIGHT -> \\{[\\s\\S]{0,160}?focusGridFromChips\\(\\)").containsMatchIn(catalog) &&
+                catalog.contains("KeyEvent.KEYCODE_DPAD_LEFT -> true"),
+        )
+        // 3) 网格任意行第 0 列按 LEFT 直接回当前选中分类磁贴（vc67 明确跨带例外，不受 isSameHorizontalBand 限制）
+        assertTrue(
+            "grid.onLeftEdge 任意行直接回左列当前选中磁贴且消费按键",
+            Regex("grid\\.onLeftEdge = \\{\\s*focusSelectedCategoryTile\\(\\)\\s*true\\s*\\}").containsMatchIn(catalog) &&
+                !catalog.contains("focusSameBandCategoryTileFromGrid"),
+        )
+        // 4) ContinuousRecipeGrid 行首 LEFT / 行尾 RIGHT 原地停住并消费按键，不回绕上一行
+        assertTrue(
+            "ContinuousRecipeGrid 第 0 列 LEFT 消费按键不回绕上一行",
+            Regex("KeyEvent\\.KEYCODE_DPAD_LEFT -> \\{[\\s\\S]{0,260}?onLeftEdge\\?\\.invoke\\(\\)\\s*true").containsMatchIn(grid),
+        )
+        assertTrue(
+            "ContinuousRecipeGrid 行尾 RIGHT 原地停住并消费按键",
+            Regex("KeyEvent\\.KEYCODE_DPAD_RIGHT -> \\{[\\s\\S]{0,200}?if \\(target == GridNavigation\\.NONE\\) \\{\\s*true").containsMatchIn(grid),
+        )
+    }
+
+    @Test
+    fun vc68SettingsAndTipQuickWins() {
+        val settings = src("SettingsActivity.kt")
+        val tip = src("TipActivity.kt")
+
+        // 1) 设置页「应用版本」行只展示干净的 v${BuildConfig.VERSION_NAME}，不再对普通用户暴露 (versionCode)
+        assertTrue(
+            "应用版本行显示 v\${BuildConfig.VERSION_NAME}",
+            settings.contains("appVersionValue.text = \"v\${BuildConfig.VERSION_NAME}\""),
+        )
+        assertFalse(
+            "应用版本行不再调用带 (versionCode) 的 currentVersionLabel()",
+            settings.contains("appVersionValue.text = app.appUpdateClient.currentVersionLabel()"),
+        )
+        assertTrue(
+            "内部更新检查仍保留 BuildConfig.VERSION_CODE",
+            src("AppUpdateClient.kt").contains("currentVersionCode = BuildConfig.VERSION_CODE"),
+        )
+
+        // 2) 设置页 ScrollView 启用常显 2dp rule_main 细滚动条（对齐分类页宋韵风格）
+        assertEquals(2f, SettingsActivity.SCROLLBAR_SIZE_DP)
+        assertTrue(
+            "设置页 ScrollView 启用常显 2dp rule_main 细滚动条",
+            settings.contains("isVerticalScrollBarEnabled = true") &&
+                settings.contains("isScrollbarFadingEnabled = false") &&
+                settings.contains("setScrollBarStyle(View.SCROLLBARS_INSIDE_OVERLAY)") &&
+                settings.contains("setScrollBarSize(dp(SCROLLBAR_SIZE_DP).coerceAtLeast(2))") &&
+                settings.contains("setVerticalScrollbarThumbDrawable(Shapes.roundRect(color(R.color.rule_main), UiScale.dpf(SCROLLBAR_SIZE_DP / 2f)))"),
+        )
+
+        // 3) 设置页与技巧页均走 repo.isCatalogLoaded 同步快路径，冷路径与失败态保留
+        for ((name, source) in listOf("SettingsActivity.kt" to settings, "TipActivity.kt" to tip)) {
+            assertTrue(
+                "$name 优先检查 repo.isCatalogLoaded 走同步快路径",
+                Regex("if \\(repo\\.isCatalogLoaded\\) \\{[\\s\\S]{0,160}?return\\s*\\}").containsMatchIn(source),
+            )
+            assertTrue(
+                "$name 保留冷路径 Dispatchers.IO + repo.preload() 与失败文案",
+                source.contains("withContext(Dispatchers.IO) { runCatching { repo.preload() } }") &&
+                    source.contains("R.string.main_status_failed"),
+            )
+        }
+        assertTrue("TipActivity 快路径直接读取 repo.catalog()", tip.contains("onCatalogReady(repo.catalog())"))
     }
 
     // ------------------------------------------------------------ helpers

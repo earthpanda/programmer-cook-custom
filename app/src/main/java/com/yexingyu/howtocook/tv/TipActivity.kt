@@ -13,10 +13,11 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.lifecycle.lifecycleScope
+import com.yexingyu.howtocook.tv.data.RecipeCatalog
 import com.yexingyu.howtocook.tv.data.Tip
 import com.yexingyu.howtocook.tv.ui.FocusableScrollView
-import com.yexingyu.howtocook.tv.ui.HintBarView
 import com.yexingyu.howtocook.tv.ui.HomeContent
+import com.yexingyu.howtocook.tv.ui.HorizontalFocusGuard
 import com.yexingyu.howtocook.tv.ui.Shapes
 import com.yexingyu.howtocook.tv.ui.TextMetrics
 import com.yexingyu.howtocook.tv.ui.TipFormatter
@@ -49,11 +50,7 @@ class TipActivity : TvActivity() {
     private lateinit var metaView: TextView
     private lateinit var scroll: FocusableScrollView
     private lateinit var content: LinearLayout
-    private lateinit var hintBar: HintBarView
     private var tipId: String? = null
-
-    /** 当前焦点区域：正文阅读区 / 返回胶囊（底部提示条文案随它切换，§11.6）。 */
-    private var hintZone: Int = TipHints.ZONE_BODY
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -70,14 +67,14 @@ class TipActivity : TvActivity() {
     }
 
     private fun loadData() {
+        if (repo.isCatalogLoaded) {
+            onCatalogReady(repo.catalog())
+            return
+        }
         lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) { runCatching { repo.preload() } }
             result.fold(
-                onSuccess = { catalog ->
-                    buildContent()
-                    val tip = tipId?.let { id -> catalog.tips.firstOrNull { it.id == id } }
-                    bindTip(tip)
-                },
+                onSuccess = { catalog -> onCatalogReady(catalog) },
                 onFailure = { error ->
                     loadingView.text = getString(
                         R.string.main_status_failed,
@@ -86,6 +83,12 @@ class TipActivity : TvActivity() {
                 },
             )
         }
+    }
+
+    private fun onCatalogReady(catalog: RecipeCatalog) {
+        buildContent()
+        val tip = tipId?.let { id -> catalog.tips.firstOrNull { it.id == id } }
+        bindTip(tip)
     }
 
     private fun buildContent() {
@@ -106,6 +109,7 @@ class TipActivity : TvActivity() {
             clipChildren = false
         }
         backBtn = Widgets.backPill(this).apply { id = View.generateViewId() }
+        HorizontalFocusGuard.lockHorizontalSelf(backBtn)
         backBtn.setOnClickListener { finish() }
         top.addView(backBtn, linearParams(width = ViewGroup.LayoutParams.WRAP_CONTENT, height = dp(Widgets.BACK_PILL_HEIGHT_DP)))
 
@@ -154,6 +158,7 @@ class TipActivity : TvActivity() {
             topMargin = dp(6f)
         })
         // 返回按钮 ↓ 进入正文；正文滚到顶再按 ↑ 回到返回按钮（FocusableScrollView 到顶返回 false，交还焦点系统）
+        HorizontalFocusGuard.lockHorizontalSelf(scroll)
         backBtn.nextFocusDownId = scroll.id
         backBtn.setOnKeyListener { _, keyCode, event ->
             if (event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
@@ -163,27 +168,6 @@ class TipActivity : TvActivity() {
                 false
             }
         }
-
-        hintBar = addHintBar(
-            root,
-            TipHints.hints(hintZone),
-            rightText = "",
-        )
-        hintBar.setContentInset(TvActivity.SAFE_SIDE_DP, TvActivity.SAFE_SIDE_DP)
-        // 提示条随焦点区域切换：焦点在「‹ 返回」胶囊时给出 OK 说明；回到正文则只留滚动阅读（§11.6）
-        root.viewTreeObserver.addOnGlobalFocusChangeListener { _, newFocus -> onFocusZoneChanged(newFocus) }
-    }
-
-    private fun onFocusZoneChanged(newFocus: View?) {
-        val zone = if (newFocus === backBtn) TipHints.ZONE_BACK else TipHints.ZONE_BODY
-        if (zone == hintZone) return
-        hintZone = zone
-        updateHintBar()
-    }
-
-    private fun updateHintBar() {
-        if (!::hintBar.isInitialized) return
-        hintBar.setHints(TipHints.hints(hintZone), rightText = "")
     }
 
     private fun bindTip(tip: Tip?) {
@@ -259,30 +243,5 @@ class TipActivity : TvActivity() {
         /** 技巧阅读页入口：按 `tips.json` 的 tip id 打开。 */
         fun intent(context: Context, tipId: String): Intent =
             Intent(context, TipActivity::class.java).putExtra(EXTRA_TIP_ID, tipId)
-    }
-}
-
-/**
- * P1-7 技巧阅读页底部提示条文案（纯逻辑，可单测）：焦点在正文 → 只提示滚动阅读；
- * 焦点在「‹ 返回」胶囊 → 补一行 OK 说明（提示条与当前焦点一致）。
- */
-object TipHints {
-
-    /** 焦点在正文阅读区（滚动容器）。 */
-    const val ZONE_BODY = 0
-
-    /** 焦点在顶部「‹ 返回」胶囊（或找不到技巧时的兜底焦点）。 */
-    const val ZONE_BACK = 1
-
-    fun hints(zone: Int): List<Pair<String, String>> = when (zone) {
-        ZONE_BACK -> listOf(
-            "OK" to "返回上一页",
-            "↓" to "滚动阅读",
-            "BACK" to "返回",
-        )
-        else -> listOf(
-            "方向键" to "滚动阅读",
-            "BACK" to "返回",
-        )
     }
 }

@@ -82,6 +82,9 @@ class ContinuousRecipeGrid(
     /** 焦点离开网格时记住的索引（-1 = 无）；下次进入网格时恢复，避免回退 1–3 行。 */
     private var pendingRestoreIndex = -1
 
+    /** 快速连按方向键时递增，使过期的 postFocusWhenAttached / attemptFocus 回调自动失效。 */
+    private var focusRequestSeq = 0
+
     private val adapter = GridAdapter()
 
     // 焦点进出网格的全局监听：离开时记住卡片，回来时按记忆位置恢复（0.2.3 主盒复验：跳侧栏后回网格回退 1–3 行）
@@ -177,16 +180,40 @@ class ContinuousRecipeGrid(
         moveFocusTo(target, from = if (landed >= 0) landed else target, rowDelta = rowDelta)
     }
 
-    /** 聚焦卡片并请求把它完整滚入视口（RecyclerView 的 requestChildRectangleOnScreen 会做最小滚动）。 */
+    /** 聚焦卡片（不再调用 requestRectangleOnScreen，避免与居中滚动冲突）。 */
     private fun focusCard(view: View) {
-        view.requestFocus()
-        if (view.width > 0 && view.height > 0) {
-            view.requestRectangleOnScreen(android.graphics.Rect(0, 0, view.width, view.height), false)
+        if (!view.isFocused) {
+            view.requestFocus()
         }
     }
 
+    /** 把已附着的卡片平滑滚到 RecyclerView 视口垂直中心（上下边界做 clamp，不越界）。 */
+    private fun scrollToCenter(view: View) {
+        if (recyclerView.height <= 0 || view.height <= 0) return
+        val dy = (view.top + view.height / 2) - (recyclerView.height / 2)
+        val currentOffset = recyclerView.computeVerticalScrollOffset()
+        val maxOffset = (recyclerView.computeVerticalScrollRange() - recyclerView.computeVerticalScrollExtent())
+            .coerceAtLeast(0)
+        val clampedDy = dy.coerceIn(-currentOffset, (maxOffset - currentOffset).coerceAtLeast(0))
+        if (clampedDy != 0) {
+            recyclerView.smoothScrollBy(0, clampedDy)
+        }
+    }
+
+    /** 估算单行高度（含行距），用于未附着目标的居中偏移计算。 */
+    private fun estimateRowHeight(lm: GridLayoutManager, from: Int): Int {
+        val sampleHeight = lm.findViewByPosition(from)?.height
+            ?: lm.getChildAt(0)?.height
+            ?: UiScale.dp(CARD_WIDTH * 9f / 16f + 60f)
+        return (sampleHeight + UiScale.dp(ROW_GAP)).coerceAtLeast(1)
+    }
+
+    /** 当前垂直滚动偏移（px）。 */
+    fun currentScrollY(): Int = recyclerView.computeVerticalScrollOffset()
+
     /** 提交完整结果列表；[resetScroll] = true（切换分类 / 筛选 / 清空后）回到顶部并清掉 uid 记忆。 */
     fun submit(recipes: List<Recipe>, resetScroll: Boolean) {
+        focusRequestSeq++
         items = recipes
         window = BatchWindow.initial(recipes.size, BATCH_SIZE)
         if (resetScroll) {
@@ -209,22 +236,65 @@ class ContinuousRecipeGrid(
         return true
     }
 
+    /** 按 uid + 索引 + 可选 scrollY 恢复滚动位置与焦点（找不到 uid 时回退到 index）。 */
+    fun restoreFocus(uid: String?, index: Int, scrollY: Int?) {
+        if (items.isEmpty()) return
+        pendingRestoreIndex = -1
+        val matchedIndex = uid?.let { wanted -> items.indexOfFirst { it.uid == wanted } } ?: -1
+        val target = if (matchedIndex >= 0) matchedIndex else index.coerceIn(0, items.lastIndex)
+        ensureLoaded(target + 1)
+        val seq = ++focusRequestSeq
+        recyclerView.post { attemptRestoreFocus(target, scrollY, FOCUS_RETRIES, seq) }
+    }
+
+    private fun attemptRestoreFocus(target: Int, scrollY: Int?, retriesLeft: Int, seq: Int) {
+        if (seq != focusRequestSeq) return
+        if (recyclerView.isComputingLayout) {
+            recyclerView.post { attemptRestoreFocus(target, scrollY, retriesLeft, seq) }
+            return
+        }
+        val lm = recyclerView.layoutManager as? GridLayoutManager ?: return
+        if (scrollY != null && recyclerView.childCount > 0) {
+            val delta = scrollY - recyclerView.computeVerticalScrollOffset()
+            if (delta != 0) {
+                recyclerView.scrollBy(0, delta)
+            }
+        }
+        val attached = lm.findViewByPosition(target)
+        if (attached != null) {
+            focusCard(attached)
+            if (scrollY == null) {
+                scrollToCenter(attached)
+            }
+            return
+        }
+        if (retriesLeft <= 0) return
+        if (scrollY == null || retriesLeft == 1) {
+            val rowHeight = estimateRowHeight(lm, target)
+            val centerOffset = (recyclerView.height - rowHeight).coerceAtLeast(0) / 2
+            lm.scrollToPositionWithOffset(target, centerOffset)
+        }
+        recyclerView.post { attemptRestoreFocus(target, if (retriesLeft == 1) null else scrollY, retriesLeft - 1, seq) }
+    }
+
     /** 让第 [index] 项获得焦点（必要时先把加载窗口追加到该项并滚动到该行）。 */
     fun focusIndex(index: Int) {
         if (items.isEmpty()) return
         pendingRestoreIndex = -1
         val target = index.coerceIn(0, items.lastIndex)
         ensureLoaded(target + 1)
-        recyclerView.post { attemptFocus(target, FOCUS_RETRIES) }
+        val seq = ++focusRequestSeq
+        recyclerView.post { attemptFocus(target, FOCUS_RETRIES, seq) }
     }
 
     /**
      * 反复尝试把焦点放到 [target]：首次进入 / 切换分类时 RecyclerView 还没完成布局，
      * `findViewByPosition` 会是 null → 先 scrollToPositionWithOffset 触发布局，下一轮再请求焦点。
      */
-    private fun attemptFocus(target: Int, retriesLeft: Int) {
+    private fun attemptFocus(target: Int, retriesLeft: Int, seq: Int) {
+        if (seq != focusRequestSeq) return
         if (recyclerView.isComputingLayout) {
-            recyclerView.post { attemptFocus(target, retriesLeft) }
+            recyclerView.post { attemptFocus(target, retriesLeft, seq) }
             return
         }
         val lm = recyclerView.layoutManager as? GridLayoutManager ?: return
@@ -235,12 +305,12 @@ class ContinuousRecipeGrid(
         }
         if (retriesLeft <= 0) return
         lm.scrollToPositionWithOffset(target, 0)
-        recyclerView.post { attemptFocus(target, retriesLeft - 1) }
+        recyclerView.post { attemptFocus(target, retriesLeft - 1, seq) }
     }
 
     /**
-     * 方向键移动：目标已在视口内直接聚焦；目标行在视口外时把它滚到视口边缘（最小滚动 1 行），
-     * 下一轮布局完成后再聚焦（不再依赖系统 focus search，不会跳到侧栏 / 搜索 chip）。
+     * 方向键移动：目标已在视口内直接聚焦并平滑居中；目标行在视口外时先按居中偏移
+     * `scrollToPositionWithOffset` 触发布局，下一轮布局完成后再聚焦（不再依赖系统 focus search）。
      */
     private fun moveFocusTo(target: Int, from: Int, rowDelta: Int) {
         if (target !in items.indices) return
@@ -248,28 +318,31 @@ class ContinuousRecipeGrid(
         val lm = recyclerView.layoutManager as? GridLayoutManager ?: return
         val attached = lm.findViewByPosition(target)
         if (attached != null) {
+            focusRequestSeq++
             focusCard(attached)
+            scrollToCenter(attached)
             return
         }
-        if (rowDelta != 0 && !recyclerView.isComputingLayout) {
-            val rowHeight = ((lm.findViewByPosition(from)?.height ?: 0) + UiScale.dp(ROW_GAP)).coerceAtLeast(1)
-            val viewport = (recyclerView.height - recyclerView.paddingTop - recyclerView.paddingBottom)
-                .coerceAtLeast(rowHeight)
-            val offset = if (rowDelta > 0) (viewport - rowHeight).coerceAtLeast(0) else 0
-            lm.scrollToPositionWithOffset(target, offset)
+        val seq = ++focusRequestSeq
+        if (!recyclerView.isComputingLayout) {
+            val rowHeight = estimateRowHeight(lm, from)
+            val centerOffset = (recyclerView.height - rowHeight).coerceAtLeast(0) / 2
+            lm.scrollToPositionWithOffset(target, centerOffset)
         }
-        postFocusWhenAttached(target, FOCUS_RETRIES)
+        postFocusWhenAttached(target, FOCUS_RETRIES, seq)
     }
 
-    /** 等目标卡片 attach 后再 requestFocus（布局/追加数据需要一两轮消息循环）。 */
-    private fun postFocusWhenAttached(target: Int, retriesLeft: Int) {
+    /** 等目标卡片 attach 后再 requestFocus（布局/追加数据需要一两轮消息循环）；序列号过期则丢弃。 */
+    private fun postFocusWhenAttached(target: Int, retriesLeft: Int, seq: Int) {
         recyclerView.post {
+            if (seq != focusRequestSeq) return@post
             val lm = recyclerView.layoutManager as? GridLayoutManager ?: return@post
             val attached = lm.findViewByPosition(target)
             if (attached != null) {
-                if (!attached.isFocused) focusCard(attached)
+                focusCard(attached)
+                scrollToCenter(attached)
             } else if (retriesLeft > 0) {
-                postFocusWhenAttached(target, retriesLeft - 1)
+                postFocusWhenAttached(target, retriesLeft - 1, seq)
             }
         }
     }
@@ -318,9 +391,9 @@ class ContinuousRecipeGrid(
             KeyEvent.KEYCODE_DPAD_LEFT -> {
                 val target = GridNavigation.horizontalTarget(pos, total, -1, columns)
                 if (target == GridNavigation.NONE) {
-                    // 行首 ←：宿主可选消费；缺省返回 false 让系统把焦点交给左侧栏
-                    val handler = onLeftEdge
-                    handler?.invoke() ?: false
+                    // 行首 ←：宿主可选消费；未消费时原地停住（不回绕上一行、不跨区乱跳）
+                    onLeftEdge?.invoke()
+                    true
                 } else {
                     moveFocusTo(target, from = pos, rowDelta = 0)
                     true
@@ -430,11 +503,9 @@ class ContinuousRecipeGrid(
 
     companion object {
         /**
-         * 网格列数（vc28「宋韵食帖」A 方案）：分类页左侧 10 磁贴（136 设计 dp）+ 右侧内容列 → 网格 **3 列**
-         * （收藏 / 最近页也是 3 列，与分类页同款大卡：卡宽 ≈ 236 设计 dp → 16:9 封面 ≈ 133 设计 dp）。
-         * 不再引用 `BatchWindow.COLUMNS`（=4，那是 v0.5.1 四列网格的批次口径）：批量窗口 / 方向键计算都显式传本常量。
+         * 网格列数（vc59 4 列紧凑卡）：分类页右列 732 设计 dp（(732 − 3×12) / 4 = 174 → 16:9 封面 ≈ 156×87.75dp）。
          */
-        const val COLUMNS = 3
+        const val COLUMNS = 4
 
         /** 每批 24 项 = 6 行 × 4 列（首屏 24 项，之后每次 +24）。 */
         const val BATCH_SIZE = BatchWindow.DEFAULT_BATCH
@@ -443,16 +514,16 @@ class ContinuousRecipeGrid(
         const val PREFETCH_ROWS = 1
 
         /**
-         * 列宽参考值（设计 dp）：vc28 三列大卡 —— 分类页右列 732 设计 dp（(732 − 2×12) / 3 ≈ 236）；收藏 / 最近页
-         * 880 设计 dp 宽 3 列 ≈ 285。卡片实际宽跟随列宽（MATCH_PARENT），此值只作未测量时的封面高兜底。
+         * 列宽参考值（设计 dp）：4 列紧凑卡 —— 分类页右列 732 设计 dp（(732 − 3×12) / 4 = 174）；
+         * 卡片实际宽跟随列宽（MATCH_PARENT），此值只作未测量时的封面高兜底。
          */
-        const val CARD_WIDTH = 236f
+        const val CARD_WIDTH = 174f
 
         /** 卡片 meta 字号（vc28 辅助信息档 10 设计 sp = 20px，黑体 400）。 */
         const val SUBTITLE_SP = 10f
 
-        /** 卡片菜名字号（vc28 卡名档 15 设计 sp = 30px，宋体 600）；与 meta 10 拉开层级。 */
-        const val NAME_SP = 15f
+        /** 卡片菜名字号（vc59 4 列卡名档 14 设计 sp = 28px，宋体 600）；与 meta 10 拉开层级且 156dp 文宽下 10 字两行不截断。 */
+        const val NAME_SP = 14f
 
         /** 行间距（设计 dp）：正常网格行距 12（vc21 取消焦点放大后不再为缩放溢出留余量）。 */
         const val ROW_GAP = 12f

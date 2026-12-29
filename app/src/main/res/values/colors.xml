@@ -24,7 +24,6 @@
     <color name="bg">#FFF7F1E6</color>
     <color name="bg_sunken">#FFF1E9DA</color>
     <color name="kb_bg">#FFF1E6D6</color>
-    <color name="hint_bar_bg">#FFF7F1E6</color>
     <color name="nav_bar_bg">#FFFAF5EB</color>
     <!-- 纸卡 / 相框 / 抬升 -->
     <color name="paper_card">#FFFCF9F2</color>

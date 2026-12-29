@@ -1,5 +1,6 @@
 package com.yexingyu.howtocook.tv
 
+import com.yexingyu.howtocook.tv.data.RecipeCatalog
 import android.content.Context
 import android.content.Intent
 import android.graphics.Canvas
@@ -14,6 +15,7 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -21,9 +23,13 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.RecyclerView
+import com.yexingyu.howtocook.tv.data.FocusMemory
+import com.yexingyu.howtocook.tv.data.FocusMemoryContext
+import com.yexingyu.howtocook.tv.data.FocusScreens
 import com.yexingyu.howtocook.tv.data.PlaceholderPaletteMap
 import com.yexingyu.howtocook.tv.data.Recipe
 import com.yexingyu.howtocook.tv.data.RecipeRepository
+import com.yexingyu.howtocook.tv.logic.GridNavigation
 import com.yexingyu.howtocook.tv.logic.RecipeFilter
 import com.yexingyu.howtocook.tv.logic.RecipeFilters
 import com.yexingyu.howtocook.tv.ui.CardSubtitle
@@ -32,9 +38,8 @@ import com.yexingyu.howtocook.tv.ui.FocusTier
 import com.yexingyu.howtocook.tv.ui.FocusVisual
 import com.yexingyu.howtocook.tv.ui.Fonts
 import com.yexingyu.howtocook.tv.ui.GridClipLayout
-import com.yexingyu.howtocook.tv.ui.HintBarSpec
+import com.yexingyu.howtocook.tv.ui.HorizontalFocusGuard
 import com.yexingyu.howtocook.tv.ui.TextMetrics
-import com.yexingyu.howtocook.tv.ui.HintBarView
 import com.yexingyu.howtocook.tv.ui.HomeContent
 import com.yexingyu.howtocook.tv.ui.Shapes
 import com.yexingyu.howtocook.tv.ui.TopNavBar
@@ -85,7 +90,6 @@ class CatalogActivity : TvActivity() {
     private lateinit var gridRecycler: RecyclerView
     private lateinit var emptyText: TextView
     private lateinit var grid: ContinuousRecipeGrid
-    private lateinit var hintBar: HintBarView
 
     /** 全站公共顶栏导航（WA 的 TopNavBar）：当前页 = 分类。 */
     private var topNav: TopNavBar? = null
@@ -104,15 +108,23 @@ class CatalogActivity : TvActivity() {
     /** 当前分类下每个筛选的命中数（渲染进筛选 chip 文案，并决定置灰 / 跳过焦点）。 */
     private var chipCounts: Map<RecipeFilter, Int> = emptyMap()
 
-    /** 当前焦点所在区域（提示条文案随它切换，见 [CatalogHints]）。 */
-    private var hintZone: Int = CatalogHints.ZONE_GRID
-
     /** 进程重建后要恢复焦点的卡片 uid（从详情返回 / 配置变化）。 */
     private var restoreUid: String? = null
     /** 深链 / 面板 `howtocooktv://category/<key>` 传入的分类（数据加载完成后校验并选中；非法则「全部」）。 */
     private var requestedCategory: String? = null
     /** 首页内容行传入的初始筛选 key（`RecipeFilter.key`；非法 / 缺省 → 全部）。 */
     private var requestedFilter: String? = null
+    /** 是否有真实用户交互（仅真实交互后的焦点变化才写入 FocusMemory，避免程序初始设焦覆盖记忆）。 */
+    private var userInteracted = false
+    /** 程序性设焦恢复期间暂时抑制 FocusMemory 写入。 */
+    private var suppressFocusMemorySave = false
+
+    private val saveFocusMemoryRunnable = Runnable { saveFocusMemoryNow() }
+    private val globalFocusListener = ViewTreeObserver.OnGlobalFocusChangeListener { _, newFocus ->
+        if (newFocus != null && loaded && userInteracted && !suppressFocusMemorySave) {
+            scheduleSaveFocusMemory()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -126,6 +138,7 @@ class CatalogActivity : TvActivity() {
         }
         root = newRoot()
         setContentView(root)
+        root.viewTreeObserver.addOnGlobalFocusChangeListener(globalFocusListener)
         // P0-2（vc18）：加载文字居中完整显示 —— 旧写法把 Gravity.CENTER(=17) 当成 width 传给 frameParams，
         // 文字被压成一列竖排贴左边；这里用 gravity = Gravity.CENTER 并让 TextView 自身居中。
         loadingView = textView(getString(R.string.main_status_loading), 14f, color(R.color.t_3)).apply {
@@ -134,6 +147,33 @@ class CatalogActivity : TvActivity() {
         }
         root.addView(loadingView, frameParams(gravity = Gravity.CENTER))
         loadData()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val reqCategory = intent.getStringExtra(EXTRA_CATEGORY)
+        val reqFilter = intent.getStringExtra(EXTRA_FILTER)
+        if (!loaded) {
+            requestedCategory = reqCategory
+            requestedFilter = reqFilter
+            return
+        }
+        applyEntryIntentOrMemory(reqCategory, reqFilter)
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_UP,
+                KeyEvent.KEYCODE_DPAD_DOWN,
+                KeyEvent.KEYCODE_DPAD_LEFT,
+                KeyEvent.KEYCODE_DPAD_RIGHT,
+                KeyEvent.KEYCODE_DPAD_CENTER,
+                KeyEvent.KEYCODE_ENTER -> userInteracted = true
+            }
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onResume() {
@@ -145,6 +185,24 @@ class CatalogActivity : TvActivity() {
         }
     }
 
+    override fun onPause() {
+        if (::root.isInitialized) {
+            root.removeCallbacks(saveFocusMemoryRunnable)
+        }
+        if (loaded && userInteracted) {
+            saveFocusMemoryNow()
+        }
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        if (::root.isInitialized) {
+            root.removeCallbacks(saveFocusMemoryRunnable)
+            root.viewTreeObserver.removeOnGlobalFocusChangeListener(globalFocusListener)
+        }
+        super.onDestroy()
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString(KEY_CATEGORY, categoryKey)
@@ -153,34 +211,42 @@ class CatalogActivity : TvActivity() {
         if (uid != null) outState.putString(KEY_FOCUS_UID, uid)
     }
 
+    /** 目录就绪（同步快路径 / 异步 preload 成功）后的内容构建与入口意图 / 记忆恢复。 */
+    private fun onCatalogReady(catalog: RecipeCatalog) {
+        val tReady = com.yexingyu.howtocook.tv.StartupTrace.nowMs()
+        palettes = catalog.palettes
+        loaded = true
+        val requested = requestedCategory
+        val reqFilter = requestedFilter
+        requestedCategory = null
+        requestedFilter = null
+        val tBuild = com.yexingyu.howtocook.tv.StartupTrace.nowMs()
+        if (restoreUid != null) {
+            buildContent()
+            refresh(resetScroll = true)
+            centerCurrentTileAfterLayout(smooth = false)
+            grid.focusByUid(restoreUid)
+        } else {
+            buildContent()
+            applyEntryIntentOrMemory(requested, reqFilter)
+        }
+        com.yexingyu.howtocook.tv.StartupTrace.markExtra(
+            "catalog_ready_done",
+            "fast=true build=${tBuild - tReady}ms total=${com.yexingyu.howtocook.tv.StartupTrace.nowMs() - tReady}ms",
+        )
+    }
+
     private fun loadData() {
+        // vc60（CATALOG-UX P2）：仓库目录已解析完成（热缓存 / 后台预热命中）→ 同步快路径：
+        // 不经 Dispatchers.IO 那一跳、也不显示「正在加载菜谱…」占位帧（首帧直接是真实内容）。
+        if (repo.isCatalogLoaded) {
+            onCatalogReady(repo.catalog())
+            return
+        }
         lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) { runCatching { repo.preload() } }
             result.fold(
-                onSuccess = { catalog ->
-                    palettes = catalog.palettes
-                    loaded = true
-                    // 深链请求的分类：只接受数据里真实存在的 categoryKey，否则留在「全部」
-                    val requested = requestedCategory
-                    requestedCategory = null
-                    if (requested != null && repo.categories().any { it.key == requested }) {
-                        categoryKey = requested
-                    }
-                    // 首页内容行传入的初始筛选（30 分钟内 / 新手友好 / 空气炸锅 …）
-                    val reqFilter = requestedFilter
-                    requestedFilter = null
-                    if (reqFilter != null) {
-                        filter = RecipeFilter.fromKey(reqFilter)
-                    }
-                    buildContent()
-                    refresh(resetScroll = true)
-                    if (restoreUid != null) {
-                        grid.focusByUid(restoreUid)
-                    } else {
-                        // §10（vc18 P1-1）：从顶栏停留切换进入后焦点留在当前 tab（分类），按 ↓ 再进内容（不再自动聚焦首卡）
-                        focusCurrentNavTabOrGrid()
-                    }
-                },
+                onSuccess = { catalog -> onCatalogReady(catalog) },
                 onFailure = { error ->
                     loadingView.text = getString(
                         R.string.main_status_failed,
@@ -188,6 +254,114 @@ class CatalogActivity : TvActivity() {
                     )
                 },
             )
+        }
+    }
+
+    /**
+     * 处理入口 Intent（显式 EXTRA_CATEGORY / EXTRA_FILTER）或恢复 FocusMemory：
+     * - 显式传了 category / filter：切换并立即刷新，覆写 FocusMemory，左列居中显示并聚焦对应区域；
+     * - 未显式传入：读取 `store.focusMemory(FocusScreens.CATALOG)` 恢复上次上下文与焦点，若为 null 则走默认焦点。
+     */
+    private fun applyEntryIntentOrMemory(reqCategory: String?, reqFilter: String?) {
+        val hasExplicitCategory = !reqCategory.isNullOrBlank()
+        val hasExplicitFilter = !reqFilter.isNullOrBlank()
+        restoreUid = null
+        suppressFocusMemorySave = true
+        try {
+            if (hasExplicitCategory || hasExplicitFilter) {
+                if (hasExplicitCategory) {
+                    categoryKey = if (repo.categories().any { it.key == reqCategory }) {
+                        reqCategory
+                    } else {
+                        RecipeRepository.ALL_CATEGORIES
+                    }
+                    filter = if (hasExplicitFilter) RecipeFilter.fromKey(reqFilter) else RecipeFilter.ALL
+                } else {
+                    filter = RecipeFilter.fromKey(reqFilter)
+                }
+                refresh(resetScroll = true)
+                val targetTag = if (hasExplicitCategory) FOCUS_TAG_TILE else FOCUS_TAG_CHIP
+                store.saveFocusMemory(
+                    FocusScreens.CATALOG,
+                    FocusMemory(
+                        focusTag = targetTag,
+                        context = FocusMemoryContext(
+                            categoryKey = categoryKey,
+                            filterKey = filter.key,
+                        ),
+                    ),
+                )
+                centerCurrentTileAfterLayout(smooth = false)
+                if (hasExplicitCategory) {
+                    if (!focusSelectedCategoryTile()) focusCurrentNavTabOrGrid()
+                } else {
+                    focusSelectedChip()
+                }
+                return
+            }
+
+            val saved = store.focusMemory(FocusScreens.CATALOG)
+            if (saved == null) {
+                refresh(resetScroll = true)
+                // §10（vc18 P1-1）：从顶栏停留切换进入后焦点留在当前 tab（分类），按 ↓ 再进内容（不再自动聚焦首卡）
+                focusCurrentNavTabOrGrid()
+                return
+            }
+
+            val savedCategory = saved.context?.categoryKey
+            if (!savedCategory.isNullOrBlank() &&
+                (savedCategory == RecipeRepository.ALL_CATEGORIES || repo.categories().any { it.key == savedCategory })
+            ) {
+                categoryKey = savedCategory
+            }
+            val savedFilter = saved.context?.filterKey
+            if (!savedFilter.isNullOrBlank()) {
+                filter = RecipeFilter.fromKey(savedFilter)
+            }
+            refresh(resetScroll = true)
+            centerCurrentTileAfterLayout(smooth = false)
+            restoreFromFocusMemory(saved)
+        } finally {
+            root.post { suppressFocusMemorySave = false }
+        }
+    }
+
+    private fun restoreFromFocusMemory(saved: FocusMemory) {
+        when (saved.focusTag) {
+            FOCUS_TAG_TILE -> {
+                if (!focusSelectedCategoryTile()) focusCurrentNavTabOrGrid()
+            }
+            FOCUS_TAG_CHIP -> {
+                focusSelectedChip()
+            }
+            FOCUS_TAG_NAV -> {
+                focusCurrentNavTabOrGrid()
+            }
+            FOCUS_TAG_GRID, null -> {
+                if (saved.focusTag == FOCUS_TAG_GRID || saved.recipeUid != null || saved.itemIndex != null) {
+                    if (grid.items.isNotEmpty()) {
+                        val uidIndex = saved.recipeUid?.let { uid ->
+                            grid.items.indexOfFirst { it.uid == uid }.takeIf { it >= 0 }
+                        }
+                        val targetIndex = uidIndex
+                            ?: saved.itemIndex?.takeIf { it in grid.items.indices }
+                            ?: 0
+                        grid.focusIndex(targetIndex)
+                    } else {
+                        focusFirstEnabledChip()
+                    }
+                } else {
+                    focusCurrentNavTabOrGrid()
+                }
+            }
+            else -> focusCurrentNavTabOrGrid()
+        }
+    }
+
+    private fun centerCurrentTileAfterLayout(smooth: Boolean) {
+        if (!::categoryScroll.isInitialized) return
+        categoryScroll.post {
+            currentTile()?.let { centerTileInScroll(it, smooth = smooth) }
         }
     }
 
@@ -207,6 +381,10 @@ class CatalogActivity : TvActivity() {
      * 回首页带 [MainActivity.EXTRA_FOCUS_NAV_TAB] → 首页把焦点停在顶栏「推荐」tab（当前 tab 不会再次触发停留切换）。
      */
     private fun onNavTabSelected(tab: TopNavTab) {
+        if (tab != TopNavTab.CATALOG && loaded && userInteracted) {
+            root.removeCallbacks(saveFocusMemoryRunnable)
+            saveFocusMemoryNow()
+        }
         when (tab) {
             TopNavTab.RECOMMEND -> TopNavBar.switchTab(
                 this,
@@ -222,15 +400,12 @@ class CatalogActivity : TvActivity() {
 
     private fun buildContent() {
         root.removeAllViews()
-        // vc32（G-10）：默认焦点落顶栏当前 tab（focusCurrentNavTabOrGrid）→ 提示区域初始即 NAV，不闪卡片键位
-        hintZone = CatalogHints.ZONE_NAV
 
         // 全站顶栏导航（品牌 + 5 tab + 时间 / 离线 / 齿轮设置）：替代 v0.5.0 左侧大分类栏
         val nav = attachTopNav(
             currentTab = TopNavTab.CATALOG,
             onSelect = { tab -> onNavTabSelected(tab) },
             onSettings = { startActivity(Intent(this, SettingsActivity::class.java)) },
-            onTabFocused = { tab -> if (tab != null) updateHintBar(CatalogHints.ZONE_NAV) },
         )
         topNav = nav
         nav?.tabViews()?.forEach { tab ->
@@ -264,18 +439,23 @@ class CatalogActivity : TvActivity() {
             orientation = LinearLayout.VERTICAL
             clipChildren = true
         }
+        val fadePaint = Paint()
         categoryScroll = object : ScrollView(this) {
             override fun requestChildRectangleOnScreen(child: View, rectangle: Rect, immediate: Boolean): Boolean {
-                // 焦点磁贴滚入视口时上下各留 [TILE_SCROLL_PAD_DP] 余量：焦点环不贴视口上下缘、也不落进渐隐区
-                val pad = dp(TILE_SCROLL_PAD_DP)
-                rectangle.top -= pad
-                rectangle.bottom += pad
-                return super.requestChildRectangleOnScreen(child, rectangle, immediate)
+                val targetTile = (child as? CategoryTileView) ?: (findFocus() as? CategoryTileView)
+                if (targetTile != null) {
+                    centerTileInScroll(targetTile, smooth = true)
+                } else {
+                    centerTileInScroll(child, smooth = true)
+                }
+                return true
             }
 
             /**
              * vc32（G-04）：左列上下沿 [TILE_FADE_DP] 设计 dp 纸底渐隐 —— 滚出视口的磁贴柔和淡出，不再硬切。
              * 画在子 View 之后（盖在视口最上 / 最下窄条）；焦点磁贴由 [TILE_SCROLL_PAD_DP]（12 > 10）避开渐隐区。
+             * CATALOG-RAIL-FIX：ScrollView.dispatchDraw 的 canvas 处于内容坐标系，必须叠加 scrollY 才能钉在视口上下沿，
+             * 否则滚动后下渐隐带会上移并横切居中磁贴文字（「水产」等）。
              */
             override fun dispatchDraw(canvas: Canvas) {
                 super.dispatchDraw(canvas)
@@ -283,15 +463,16 @@ class CatalogActivity : TvActivity() {
                 if (fade <= 0 || width <= 0 || height <= 0) return
                 val paper = color(R.color.bg_0)
                 val clear = paper and 0x00FFFFFF
-                val paint = Paint()
-                paint.shader = LinearGradient(
-                    0f, 0f, 0f, fade.toFloat(), paper, clear, Shader.TileMode.CLAMP,
+                val topY = scrollY.toFloat()
+                val bottomY = (scrollY + height).toFloat()
+                fadePaint.shader = LinearGradient(
+                    0f, topY, 0f, topY + fade.toFloat(), paper, clear, Shader.TileMode.CLAMP,
                 )
-                canvas.drawRect(0f, 0f, width.toFloat(), fade.toFloat(), paint)
-                paint.shader = LinearGradient(
-                    0f, (height - fade).toFloat(), 0f, height.toFloat(), clear, paper, Shader.TileMode.CLAMP,
+                canvas.drawRect(0f, topY, width.toFloat(), topY + fade.toFloat(), fadePaint)
+                fadePaint.shader = LinearGradient(
+                    0f, bottomY - fade.toFloat(), 0f, bottomY, clear, paper, Shader.TileMode.CLAMP,
                 )
-                canvas.drawRect(0f, (height - fade).toFloat(), width.toFloat(), height.toFloat(), paint)
+                canvas.drawRect(0f, bottomY - fade.toFloat(), width.toFloat(), bottomY, fadePaint)
             }
         }.apply {
             // vc29（QA-VC28-08）：左列 10 枚磁贴一屏只放得下 3 枚 —— 常显极细滚动位置指示（2 设计 dp 滑块，不淡出）；
@@ -349,13 +530,20 @@ class CatalogActivity : TvActivity() {
             styleFilterChip(chip)
             chip.setOnClickListener {
                 if (!chip.isEnabled || !chip.isFocusable) return@setOnClickListener
+                userInteracted = true
                 if (filter != f) {
                     filter = f
                     refresh(resetScroll = true)
-                    focusFirstCardOrChip()
+                    scheduleSaveFocusMemory()
+                    // HTC-20261229-CATALOG-FILTER-FOCUS：点击筛选 chip 后焦点留当前 chip（不自动跳首卡），用户按 ↓ 再进网格
+                    if (chip.isEnabled && chip.isFocusable) {
+                        chip.requestFocus()
+                    } else {
+                        focusSelectedChip()
+                    }
                 }
             }
-            // 筛选 chip 的焦点链：↑ → 当前分类磁贴；↓ → 网格（按记忆卡片 / 首卡）；行首 ← → 当前分类磁贴；行尾 → 原地停住
+            // 筛选 chip 的焦点链：↑ → 顶栏当前「分类」tab；↓ → 网格（按记忆卡片 / 首卡）；行首 ← 原地停住；行尾 → 原地停住（vc64 严格水平带）
             chip.setOnKeyListener { _, keyCode, event ->
                 if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
                 when (keyCode) {
@@ -367,13 +555,11 @@ class CatalogActivity : TvActivity() {
                             false
                         }
                     }
-                    KeyEvent.KEYCODE_DPAD_UP -> focusSelectedCategoryTile()
-                    KeyEvent.KEYCODE_DPAD_LEFT -> if (f == CatalogChips.firstAvailable(chipCounts)) {
-                        focusSelectedCategoryTile()
+                    KeyEvent.KEYCODE_DPAD_UP -> {
+                        focusCurrentNavTab()
                         true
-                    } else {
-                        false
                     }
+                    KeyEvent.KEYCODE_DPAD_LEFT -> f == CatalogChips.firstAvailable(chipCounts)
                     KeyEvent.KEYCODE_DPAD_RIGHT -> f == CatalogChips.lastAvailable(chipCounts)
                     else -> false
                 }
@@ -427,28 +613,27 @@ class CatalogActivity : TvActivity() {
             subtitleProvider = { recipe: Recipe, _ ->
                 CardSubtitle(RecipeFilters.cardSubtitle(recipe))
             },
-            onOpen = { recipe -> startActivity(DetailActivity.intent(this, recipe.id)) },
+            onOpen = { recipe ->
+                userInteracted = true
+                saveFocusMemoryNow()
+                startActivity(DetailActivity.intent(this, recipe.id))
+            },
             onLongPress = { recipe -> toggleFavorite(recipe) },
+            columns = CATALOG_GRID_COLUMNS,
             coverRadiusDesign = CATALOG_COVER_RADIUS_DP,
         )
         grid.onDataChanged = { updateCountText() }
-        grid.onWindowChanged = { updateHintBar() }
+        grid.onWindowChanged = {}
         // 网格第一行按 ↑ → 当前选中的筛选 chip；第一行卡片的 nextFocusUpId 也指向它作兜底
         grid.upFocusTargetId = { filterChips[filter]?.id ?: View.NO_ID }
         grid.onUpFromFirstRow = { focusSelectedChip() }
-        // 网格行首（第 1 列）按 ← → 回左列当前分类磁贴（vc28：左列 10 磁贴）
-        grid.onLeftEdge = { focusSelectedCategoryTile() }
+        // HTC-20261229-CATALOG-LEFT-ANY-ROW（明确跨带例外）：
+        // 分类页右网格任意行第 1 列按 ← 直接回到左列当前选中分类磁贴（不受同水平带限制，允许左栏居中跟随）
+        grid.onLeftEdge = {
+            focusSelectedCategoryTile()
+            true
+        }
 
-        hintBar = addHintBar(
-            root,
-            CatalogHints.hints(hintZone, hasMore = true),
-            rightText = HINT_RIGHT,
-        )
-        // 提示条左右内边距与顶栏 / 内容一致（40 设计 dp）
-        hintBar.setContentInset(TopNavBar.SIDE_INSET_DP, TopNavBar.SIDE_INSET_DP)
-        // 提示条随焦点区域更新（顶栏导航 / 分类 chip / 筛选 chip / 网格卡片）
-        root.viewTreeObserver.addOnGlobalFocusChangeListener { _, newFocus -> onFocusZoneChanged(newFocus) }
-        updateHintBar()
         // vc26（#3）：顶栏 attach 在内容之前，内容后加会排到顶栏之后 —— 再把顶栏置顶一次（z 序 = 顶栏压住一切内容，
         // 与首页 MainActivity 的二次 bringToFront 同款；配合 elevation 2 设计 dp 双保险）
         topNav?.bringToFront()
@@ -484,6 +669,12 @@ class CatalogActivity : TvActivity() {
                 if (!tile.isEnabled || !tile.isFocusable) return@setOnClickListener
                 selectCategory(cat.key)
             }
+            tile.onFocusChanged = { focused ->
+                if (focused) {
+                    centerTileInScroll(tile, smooth = true)
+                    scheduleSaveFocusMemory()
+                }
+            }
             tile.setOnKeyListener { _, keyCode, event -> onTileKey(cat.key, keyCode, event) }
             categoryColumn.addView(
                 tile,
@@ -498,8 +689,8 @@ class CatalogActivity : TvActivity() {
     }
 
     /**
-     * 磁贴方向键（vc28）：↑↓ 上下走 10 类（跳过置灰）；最上 ↑ → 顶栏当前 tab（分类）、最下 ↓ 原地停住；
-     * OK / 点击 = 切换分类；→ 进右列（网格；无结果时落可用筛选 chip）；← 原地停住。
+     * 磁贴方向键（vc28 / vc64）：↑↓ 上下走 10 类（跳过置灰）；最上 ↑ → 顶栏当前 tab（分类）、最下 ↓ 原地停住；
+     * OK / 点击 = 切换分类；→ 仅跳到同一水平带内的第 0 列可见网格卡片，无同水平带卡片时原地停住；← 原地停住。
      */
     private fun onTileKey(key: String, keyCode: Int, event: KeyEvent): Boolean {
         if (event.action != KeyEvent.ACTION_DOWN) return false
@@ -519,11 +710,10 @@ class CatalogActivity : TvActivity() {
                 if (next != null) categoryTiles[next]?.requestFocus()
                 true
             }
+            // HTC-20261229-CATALOG-LEFT-ANY-ROW：左列磁贴按 → 自然进入右侧网格（优先记忆/最近卡，空网格停磁贴不锁死）
             KeyEvent.KEYCODE_DPAD_RIGHT -> {
                 if (::grid.isInitialized && grid.items.isNotEmpty()) {
                     focusGridFromChips()
-                } else {
-                    focusFirstEnabledChip()
                 }
                 true
             }
@@ -556,6 +746,82 @@ class CatalogActivity : TvActivity() {
     private fun currentTile(): CategoryTileView? =
         categoryTiles[categoryKey]?.takeIf { it.isEnabled } ?: categoryTiles.values.firstOrNull { it.isEnabled }
 
+    /** 将左侧分类磁贴滚动到 `categoryScroll` 垂直居中位置（边界处自动钳制到 `[0, maxScrollY]`）。 */
+    private fun centerTileInScroll(tile: View, smooth: Boolean) {
+        if (!::categoryScroll.isInitialized || !::categoryColumn.isInitialized) return
+        if (categoryScroll.height <= 0 || tile.height <= 0) {
+            categoryScroll.post {
+                if (::categoryScroll.isInitialized && categoryScroll.height > 0 && tile.height > 0) {
+                    centerTileInScroll(tile, smooth)
+                }
+            }
+            return
+        }
+        val maxScrollY = (categoryScroll.paddingTop + categoryColumn.height + categoryScroll.paddingBottom - categoryScroll.height)
+            .coerceAtLeast(0)
+        val tileCenterY = categoryScroll.paddingTop + categoryColumn.top + tile.top + tile.height / 2
+        val targetY = (tileCenterY - categoryScroll.height / 2).coerceIn(0, maxScrollY)
+        if (smooth) {
+            categoryScroll.smoothScrollTo(0, targetY)
+        } else {
+            categoryScroll.scrollTo(0, targetY)
+        }
+    }
+
+    private fun scheduleSaveFocusMemory() {
+        if (!loaded || !userInteracted || suppressFocusMemorySave || !::root.isInitialized) return
+        root.removeCallbacks(saveFocusMemoryRunnable)
+        root.postDelayed(saveFocusMemoryRunnable, FOCUS_SAVE_DEBOUNCE_MS)
+    }
+
+    private fun saveFocusMemoryNow() {
+        if (!loaded || suppressFocusMemorySave) return
+        val memory = captureCurrentFocusMemory() ?: return
+        store.saveFocusMemory(FocusScreens.CATALOG, memory)
+    }
+
+    private fun captureCurrentFocusMemory(): FocusMemory? {
+        if (!loaded) return null
+        val focus = currentFocus
+        val focusTag = when {
+            isFocusInView(focus, gridRecycler) -> FOCUS_TAG_GRID
+            focus is CategoryTileView -> FOCUS_TAG_TILE
+            filterChips.values.any { it === focus } -> FOCUS_TAG_CHIP
+            topNav?.let { isFocusInView(focus, it) } == true -> FOCUS_TAG_NAV
+            else -> null
+        }
+        val uid = if (::grid.isInitialized) grid.focusedUid else null
+        val idx = if (uid != null && ::grid.isInitialized) {
+            grid.items.indexOfFirst { it.uid == uid }.takeIf { it >= 0 }
+        } else {
+            null
+        }
+        val scrollY = when (focusTag) {
+            FOCUS_TAG_GRID -> if (::gridRecycler.isInitialized) gridRecycler.computeVerticalScrollOffset().coerceAtLeast(0) else null
+            FOCUS_TAG_TILE -> if (::categoryScroll.isInitialized) categoryScroll.scrollY.coerceAtLeast(0) else null
+            else -> null
+        }
+        return FocusMemory(
+            focusTag = focusTag,
+            recipeUid = uid,
+            itemIndex = idx,
+            scrollY = scrollY,
+            context = FocusMemoryContext(
+                categoryKey = categoryKey,
+                filterKey = filter.key,
+            ),
+        )
+    }
+
+    private fun isFocusInView(focus: View?, container: View): Boolean {
+        var cur: View? = focus
+        while (cur != null) {
+            if (cur === container) return true
+            cur = cur.parent as? View
+        }
+        return false
+    }
+
     /**
      * 筛选 chip 样式（vc28 宋韵食帖）：纸白底 `paper_frame` + 1px `rule_card` 圆角 4 设计 dp；
      * **选中 = 朱砂细框 + 朱砂字**；聚焦 = 3px 橙焦点环（`ring` #D9741F，全屏唯一橙；不放大、不发光）。
@@ -579,36 +845,6 @@ class CatalogActivity : TvActivity() {
                 Shapes.STATE_DEFAULT to color(R.color.t_2),
             ),
         )
-    }
-
-    // ---------------------------------------------------------------- 提示条
-
-    /** 底部提示条：文案按当前焦点区域（顶栏 / 分类磁贴 / 筛选 chip / 网格）切换；[zoneOverride] = 事件已确定区域时直接指定。 */
-    private fun updateHintBar(zoneOverride: Int? = null) {
-        if (!::hintBar.isInitialized) return
-        val hasMore = ::grid.isInitialized && grid.hasMore
-        val zone = zoneOverride ?: currentFocus?.let { zoneOf(it) } ?: hintZone
-        hintZone = zone
-        hintBar.setHints(CatalogHints.hints(zone, hasMore), rightText = HINT_RIGHT)
-    }
-
-    private fun isNavView(view: View): Boolean {
-        val nav = topNav ?: return false
-        if (view === nav.settingsView()) return true
-        return nav.tabViews().any { it === view }
-    }
-
-    /** 当前焦点落在哪个区域：决定提示条文案（同一区域内移动不重建提示条）。 */
-    private fun zoneOf(view: View?): Int = when {
-        view == null -> CatalogHints.ZONE_GRID
-        isNavView(view) -> CatalogHints.ZONE_NAV
-        categoryTiles.values.any { it === view } -> CatalogHints.ZONE_CATEGORY
-        filterChips.containsValue(view) -> CatalogHints.ZONE_FILTER
-        else -> CatalogHints.ZONE_GRID
-    }
-
-    private fun onFocusZoneChanged(newFocus: View?) {
-        updateHintBar(zoneOf(newFocus))
     }
 
     // ---------------------------------------------------------------- 焦点落点
@@ -664,8 +900,11 @@ class CatalogActivity : TvActivity() {
     /** 分类 chip OK：只按 OK（点击）才切换分类；切换后焦点留在该分类 chip 上（不自动跳走）。 */
     private fun selectCategory(key: String) {
         if (categoryKey == key) return
+        userInteracted = true
         categoryKey = key
         refresh(resetScroll = true)
+        categoryTiles[key]?.let { centerTileInScroll(it, smooth = true) }
+        scheduleSaveFocusMemory()
     }
 
     /** [resetScroll] = true：切换分类 / 筛选后回到顶部并清掉 uid 记忆（不再有页码）。 */
@@ -701,6 +940,7 @@ class CatalogActivity : TvActivity() {
             chip.alpha = if (available) 1f else CHIP_DISABLED_ALPHA
             chip.contentDescription = label
         }
+        HorizontalFocusGuard.wireHorizontalRow(RecipeFilter.entries.mapNotNull { filterChips[it] })
     }
 
     private fun updateCountText() {
@@ -743,7 +983,8 @@ class CatalogActivity : TvActivity() {
     }
 
     companion object {
-        private const val HINT_RIGHT = ""
+        /** 分类页右侧网格列数（CATALOG-UX P1 Item 1：4 列）。 */
+        const val CATALOG_GRID_COLUMNS = 4
 
         /** 分类页右侧网格封面圆角（设计 dp）：10 = 20px（与 TvRadii.PHOTO_MIN_DP 协调）。 */
         const val CATALOG_COVER_RADIUS_DP = 10f
@@ -810,6 +1051,11 @@ class CatalogActivity : TvActivity() {
         private const val KEY_FOCUS_UID = "catalog_focus_uid"
         private const val EXTRA_CATEGORY = "category"
         private const val EXTRA_FILTER = "filter"
+        private const val FOCUS_SAVE_DEBOUNCE_MS = 250L
+        private const val FOCUS_TAG_NAV = "nav"
+        private const val FOCUS_TAG_TILE = "tile"
+        private const val FOCUS_TAG_CHIP = "chip"
+        private const val FOCUS_TAG_GRID = "grid"
 
         /**
          * 分类页入口：深链 `howtocooktv://category/<key>` 用 [categoryKey]（空 / 非法则「全部」）；
@@ -929,51 +1175,6 @@ object CatalogChips {
 }
 
 /**
- * 分类页底部提示条文案（纯逻辑，可单测）：随当前焦点区域切换，右侧页名固定「分类 · 离线」。
- * 区域：顶栏导航（tab / 齿轮）/ 分类磁贴 / 筛选 chip / 菜品网格。
- */
-object CatalogHints {
-
-    /** 焦点在菜品网格（卡片）上（也是默认区域）。 */
-    const val ZONE_GRID = 0
-
-    /** 焦点在顶栏导航（tab / 齿轮设置）。 */
-    const val ZONE_NAV = 1
-
-    /** 焦点在左列分类磁贴上（↑↓ 走 10 类、OK 切换分类、→ 进网格）。 */
-    const val ZONE_CATEGORY = 2
-
-    /** 焦点在筛选 chip 上（←→ 换筛选、OK 应用、↓ 回网格）。 */
-    const val ZONE_FILTER = 3
-
-    fun hints(zone: Int, hasMore: Boolean): List<Pair<String, String>> = when (zone) {
-        // vc32（G-10）：顶栏焦点统一「方向键 停留切换 · ↓ 看分类 · BACK 返回」，不再写「OK 切换页面」
-        ZONE_NAV -> HintBarSpec.navHints("看分类")
-        ZONE_CATEGORY -> listOf(
-            "↑↓" to "选分类",
-            "OK" to "切换分类",
-            "→" to "看菜品",
-            "BACK" to "返回",
-        )
-        ZONE_FILTER -> listOf(
-            "←→" to "换筛选",
-            "OK" to "应用筛选",
-            "↓" to "看菜品",
-            "BACK" to "返回",
-        )
-        else -> {
-            val list = ArrayList<Pair<String, String>>(5)
-            list += "方向键" to "浏览 / 选择"
-            list += "OK" to "查看详情"
-            list += "长按 OK" to "收藏 / 取消"
-            if (hasMore) list += "▼" to "到底继续加载"
-            list += "BACK" to "返回"
-            list
-        }
-    }
-}
-
-/**
  * vc28「宋韵食帖」分类磁贴的纯逻辑（不依赖 Android，可单测）：
  * - 图标映射：10 个分类名 ↔ `res/drawable-nodpi/ic_cat_*.png`（荤菜 / 素菜 / 水产 / 早餐 / 主食 / 半成品加工 / 汤与粥 /
  *   饮料 / 酱料和其它材料 / 甜品；未知分类回退荤菜图标，不崩）；
@@ -1030,13 +1231,14 @@ private class CategoryTileView(context: Context, val categoryKey: String) : Line
     private val icon: ImageView
     private val nameView: TextView
     private val countView: TextView
+    var onFocusChanged: ((Boolean) -> Unit)? = null
 
     init {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         clipChildren = false
         isClickable = true
-        installFocusScale(1f)
+        installFocusScale(1f) { focused -> onFocusChanged?.invoke(focused) }
         background = FocusVisual.catalogTileStates(context, TILE_RADIUS_DP)
         // 朱砂笔触竖杠（3 设计 dp 宽，圆头）：当前分类才显示（INVISIBLE 仍占位，切换分类时磁贴不左右跳）
         bar = View(context).apply {

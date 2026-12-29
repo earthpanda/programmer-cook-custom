@@ -65,9 +65,9 @@ class CardFocusVisualTest {
             card.contains("cover.foreground = Shapes.roundRect(") && card.contains("R.color.rule_card") &&
                 card.contains("COVER_RADIUS_DP = 3f") && card.contains("R.color.paper_shadow"),
         )
-        // 字号层级（vc28）：菜名 15 设计 sp（宋体 600）/ meta 10 设计 sp（黑体 400）
-        assertTrue("NAME_SP = 15f", RecipeCardView.NAME_SP == 15f)
-        assertTrue("卡片菜名走 NAME_SP（15）", card.contains("nameDesignSp: Float = NAME_SP"))
+        // 字号层级（vc59）：菜名 14 设计 sp（宋体 600，4 列 2 行完整不截断）/ meta 10 设计 sp（黑体 400）
+        assertTrue("NAME_SP = 14f", RecipeCardView.NAME_SP == 14f)
+        assertTrue("卡片菜名走 NAME_SP（14）", card.contains("nameDesignSp: Float = NAME_SP"))
         assertTrue("meta 默认 10 设计 sp", card.contains("subDesignSp: Float = SUB_SP") && RecipeCardView.SUB_SP == 10f)
         assertTrue("菜名 = 宋体 600（Fonts.serifSemiBold）", card.contains("nameView.typeface = Fonts.serifSemiBold(context)"))
         assertTrue(
